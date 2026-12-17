@@ -1,15 +1,10 @@
 import React, { useState } from 'react';
-import { 
-  Clock, 
-  CheckCircle2, 
-  AlertCircle, 
-  Brain, 
-  Terminal, 
-  ChevronDown, 
+import {
+  CheckCircle2,
+  AlertCircle,
+  Sparkles,
+  ChevronDown,
   ChevronRight,
-  ShieldCheck,
-  User,
-  Activity
 } from 'lucide-react';
 import { TimelineEvent } from '../types';
 
@@ -22,114 +17,77 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
   timeline,
   isInvestigating = false,
 }) => {
-  const [expandedEvents, setExpandedEvents] = useState<Record<string, boolean>>({});
-
-  const toggleExpand = (id: string) => {
-    setExpandedEvents(prev => ({ ...prev, [id]: !prev[id] }));
-  };
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
-      {/* Header */}
+    <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
       <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-        <div className="flex items-center space-x-2">
-          <Activity className="w-4 h-4 text-blue-600" />
-          <h2 className="text-sm font-bold text-slate-900 tracking-tight">
-            Live Autonomous Investigation Timeline
-          </h2>
+        <div>
+          <h2 className="text-sm font-semibold text-[#0F1B33]">Step-by-Step Activity</h2>
+          <p className="text-xs text-slate-500">Everything checked and done for this incident</p>
         </div>
-        <div className="flex items-center space-x-2">
-          {isInvestigating && (
-            <span className="flex items-center space-x-1.5 px-2 py-0.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-semibold animate-pulse">
-              <span className="w-2 h-2 rounded-full bg-blue-600 animate-ping" />
-              <span>Streaming Agent Steps...</span>
-            </span>
-          )}
-          <span className="text-[11px] text-slate-400 font-mono">
-            {timeline.length} events logged
-          </span>
-        </div>
+        <span className="text-xs font-medium text-slate-500 tabular-nums">
+          {isInvestigating ? 'Working...' : `${timeline.length} steps`}
+        </span>
       </div>
 
-      {/* Events List */}
-      <div className="relative pl-6 space-y-4 before:absolute before:left-2.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-slate-200">
+      <div className="space-y-2.5">
         {timeline.map((event, idx) => {
-          const isExpanded = Boolean(expandedEvents[event.id]);
-          const isHindsight = event.source === 'hindsight';
-          const isEngineer = event.source === 'engineer';
+          const isOpen = Boolean(expanded[event.id]);
           const isWarning = event.status === 'warning';
+          const isMemory = event.source === 'hindsight';
+          const isEngineer = event.source === 'engineer';
 
           return (
-            <div key={event.id || idx} className="relative group">
-              {/* Dot Icon */}
-              <div className={`absolute -left-6 top-1 w-5 h-5 rounded-full flex items-center justify-center border-2 bg-white transition ${
-                isWarning 
-                  ? 'border-amber-500 text-amber-600' 
-                  : isHindsight
-                  ? 'border-indigo-600 text-indigo-600'
+            <div
+              key={event.id || idx}
+              onClick={() =>
+                event.detail && setExpanded(prev => ({ ...prev, [event.id]: !prev[event.id] }))
+              }
+              className={`p-3.5 rounded-lg border text-xs transition ${
+                event.detail ? 'cursor-pointer hover:border-slate-300' : ''
+              } ${
+                isWarning
+                  ? 'bg-amber-50/60 border-amber-200'
+                  : isMemory
+                  ? 'bg-violet-50/40 border-violet-200/80'
                   : isEngineer
-                  ? 'border-emerald-600 text-emerald-600'
-                  : 'border-blue-600 text-blue-600'
-              }`}>
-                {isHindsight ? (
-                  <Brain className="w-2.5 h-2.5" />
-                ) : isEngineer ? (
-                  <User className="w-2.5 h-2.5" />
-                ) : isWarning ? (
-                  <AlertCircle className="w-2.5 h-2.5" />
-                ) : (
-                  <CheckCircle2 className="w-2.5 h-2.5" />
-                )}
-              </div>
-
-              {/* Event Content Box */}
-              <div 
-                onClick={() => event.detail && toggleExpand(event.id)}
-                className={`p-3 rounded-lg border text-xs transition ${
-                  event.detail ? 'cursor-pointer hover:border-slate-300' : ''
-                } ${
-                  isWarning
-                    ? 'bg-amber-50/50 border-amber-200'
-                    : isHindsight
-                    ? 'bg-indigo-50/30 border-indigo-100'
-                    : 'bg-slate-50/60 border-slate-200'
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center space-x-2">
-                    <span className="font-mono text-[11px] font-semibold text-slate-500">
-                      {new Date(event.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                    </span>
-                    <span className="font-bold text-slate-900">{event.title}</span>
-                    <span className={`px-1.5 py-0.2 rounded text-[10px] uppercase font-bold tracking-wider ${
-                      isHindsight 
-                        ? 'bg-indigo-100 text-indigo-800' 
-                        : isEngineer
-                        ? 'bg-emerald-100 text-emerald-800'
-                        : 'bg-blue-100 text-blue-800'
-                    }`}>
-                      {event.source}
-                    </span>
-                  </div>
-
-                  {event.detail && (
-                    <div className="text-slate-400">
-                      {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
-                    </div>
+                  ? 'bg-teal-50/40 border-teal-200/80'
+                  : 'bg-slate-50/70 border-slate-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  {isWarning ? (
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                  ) : isMemory ? (
+                    <Sparkles className="w-4 h-4 text-violet-600 shrink-0" />
+                  ) : isEngineer ? (
+                    <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
                   )}
+                  <span className="font-semibold text-[#0F1B33]">{event.title}</span>
                 </div>
 
-                <p className="text-slate-700 mt-1 leading-relaxed">
-                  {event.description}
-                </p>
-
-                {/* Collapsible Detail Log */}
-                {isExpanded && event.detail && (
-                  <div className="mt-2 p-2 bg-slate-900 text-slate-100 rounded font-mono text-[11px] overflow-x-auto whitespace-pre-wrap border border-slate-700">
-                    {event.detail}
-                  </div>
-                )}
+                <div className="flex items-center gap-2 text-slate-400 tabular-nums">
+                  <span>
+                    {new Date(event.timestamp).toLocaleTimeString([], {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                  {event.detail && (isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />)}
+                </div>
               </div>
+
+              <p className="text-slate-600 mt-1 pl-6 leading-relaxed">{event.description}</p>
+
+              {isOpen && event.detail && (
+                <div className="mt-2 ml-6 p-2.5 bg-white border border-slate-200 rounded font-mono text-[11px] text-slate-700 overflow-x-auto whitespace-pre-wrap">
+                  {event.detail}
+                </div>
+              )}
             </div>
           );
         })}

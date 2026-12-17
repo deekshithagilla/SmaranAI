@@ -1,152 +1,100 @@
 import { v4 as uuidv4 } from 'uuid';
-import { 
-  Incident, 
-  TimelineEvent, 
-  DiagnosisCandidate, 
-  RecommendedAction, 
-  RecalledMemoryMatch, 
-  EngineerFeedback 
+import {
+  Incident,
+  TimelineEvent,
+  EngineerFeedback,
+  MemoryTraceStep,
+  MemoryType,
+  StatelessComparisonResult,
+  WebhookAlertPayload,
 } from '../types/index.js';
 import { incidentStore } from '../db/store.js';
 import { memoryBankService } from './memoryBank.js';
-import { llmService } from './llm.js';
+import { config } from '../config.js';
+import { parsePlainTextIncident } from './incidentParser.js';
+import {
+  buildDiagnosisCandidates,
+  buildRecommendedActions,
+  buildStatelessComparison,
+} from './diagnosisEngine.js';
 
 export class AgentOrchestrator {
-  /**
-   * Parse free-form natural language incident description into structured data
-   */
   public async parseFreeFormIncident(rawText: string): Promise<Partial<Incident>> {
-    console.log(`[Agent] Parsing free-form text: "${rawText.slice(0, 80)}..."`);
-    
-    // Attempt LLM parsing if configured
-    if (rawText.length > 10) {
-      try {
-        const prompt = `You are an expert SRE AI. Parse the following incident report into strict JSON:
-"${rawText}"
-
-Required JSON schema:
-{
-  "title": string,
-  "service": string,
-  "severity": "P1" | "P2" | "P3" | "P4",
-  "environment": "production" | "staging",
-  "errorRate": number,
-  "latencyMs": number,
-  "cpuPercent": number,
-  "memoryPercent": number,
-  "dbConnectionsPercent": number,
-  "deployment": string or null,
-  "symptoms": string[]
-}`;
-        const llmResult = await llmService.complete([
-          { role: 'system', content: 'Output only valid raw JSON.' },
-          { role: 'user', content: prompt }
-        ]);
-
-        if (llmResult) {
-          const cleaned = llmResult.replace(/```json/g, '').replace(/```/g, '').trim();
-          const parsed = JSON.parse(cleaned);
-          return {
-            title: parsed.title,
-            service: parsed.service,
-            severity: parsed.severity,
-            environment: parsed.environment || 'production',
-            description: rawText,
-            metrics: {
-              errorRate: parsed.errorRate || 0,
-              latencyMs: parsed.latencyMs || 0,
-              cpuPercent: parsed.cpuPercent || 0,
-              memoryPercent: parsed.memoryPercent || 0,
-              dbConnectionsPercent: parsed.dbConnectionsPercent || 0,
-              timestamp: new Date().toISOString(),
-            },
-            deployment: parsed.deployment ? {
-              version: parsed.deployment,
-              deployedAt: new Date().toISOString(),
-              commitHash: 'a1b2c3d',
-              author: 'deploy-bot@opsmemory.io',
-              description: 'Recent release',
-              changedFiles: [],
-            } : undefined,
-          };
-        }
-      } catch (e) {
-        console.warn('[Agent] LLM parsing failed or unavailable, using deterministic extractor.');
-      }
-    }
-
-    // High-accuracy deterministic heuristic parser
-    const lower = rawText.toLowerCase();
-    
-    // Service detection
-    let service = 'api-gateway';
-    if (lower.includes('payment')) service = 'payments-api';
-    else if (lower.includes('auth') || lower.includes('token') || lower.includes('login')) service = 'auth-service';
-    else if (lower.includes('order') || lower.includes('checkout')) service = 'order-service';
-    else if (lower.includes('redis') || lower.includes('cache')) service = 'cache-cluster';
-    else if (lower.includes('database') || lower.includes('postgres')) service = 'postgres-primary';
-
-    // Severity detection
-    let severity: 'P1' | 'P2' | 'P3' | 'P4' = 'P2';
-    if (lower.includes('p1') || lower.includes('critical') || lower.includes('outage') || lower.includes('down') || lower.includes('exhaustion') || lower.includes('504')) {
-      severity = 'P1';
-    } else if (lower.includes('p3') || lower.includes('minor')) {
-      severity = 'P3';
-    }
-
-    // Metric extraction
-    const errorMatch = rawText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:error|5xx)/i);
-    const latencyMatch = rawText.match(/(\d+(?:\.\d+)?)\s*(?:s|sec|seconds|ms)\s*latency/i) || rawText.match(/latency\s*(?:increased\s*to\s*|is\s*|at\s*)(\d+(?:\.\d+)?)\s*(s|sec|seconds|ms)?/i);
-    const dbMatch = rawText.match(/(\d+(?:\.\d+)?)\s*%\s*(?:db|database|connection)/i) || rawText.match(/(?:db|database|connection)\s*(?:at|reached|is)\s*(\d+(?:\.\d+)?)\s*%/i);
-    const cpuMatch = rawText.match(/(?:cpu)\s*(?:at|is|reached)\s*(\d+(?:\.\d+)?)\s*%/i);
-    const memoryMatch = rawText.match(/(?:memory|ram)\s*(?:at|is|reached)\s*(\d+(?:\.\d+)?)\s*%/i);
-
-    let latencyMs = 250;
-    if (latencyMatch) {
-      const val = parseFloat(latencyMatch[1]);
-      const unit = latencyMatch[2] ? latencyMatch[2].toLowerCase() : (rawText.includes('ms') ? 'ms' : 's');
-      latencyMs = unit.startsWith('s') ? Math.round(val * 1000) : Math.round(val);
-    } else if (lower.includes('5 seconds')) {
-      latencyMs = 5000;
-    }
-
-    const errorRate = errorMatch ? parseFloat(errorMatch[1]) : (lower.includes('504') || lower.includes('error') ? 18.5 : 0);
-    const dbConnectionsPercent = dbMatch ? parseFloat(dbMatch[1]) : (lower.includes('98%') ? 98 : (lower.includes('connection') ? 95 : 35));
-    const cpuPercent = cpuMatch ? parseFloat(cpuMatch[1]) : 55;
-    const memoryPercent = memoryMatch ? parseFloat(memoryMatch[1]) : 60;
-
-    const title = rawText.length > 70 
-      ? `${service.toUpperCase().replace('-', ' ')}: ${rawText.slice(0, 60)}...`
-      : rawText.charAt(0).toUpperCase() + rawText.slice(1);
-
-    return {
-      title,
-      service,
-      severity,
-      environment: 'production',
-      description: rawText,
-      metrics: {
-        errorRate,
-        latencyMs,
-        cpuPercent,
-        memoryPercent,
-        dbConnectionsPercent,
-        timestamp: new Date().toISOString(),
-      },
-      deployment: lower.includes('deployment') || lower.includes('deployed') || lower.includes('today') ? {
-        version: 'v2.8.2',
-        deployedAt: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-        commitHash: '7f9c2a1',
-        author: 'deploy-bot@opsmemory.io',
-        description: 'Scheduled feature rollout and connection config changes',
-        changedFiles: ['src/db/connection.ts', 'config/production.json'],
-      } : undefined,
-    };
+    return parsePlainTextIncident(rawText);
   }
 
-  /**
-   * Run full autonomous investigation with live timeline events
-   */
+  public async ingestWebhookAlert(payload: WebhookAlertPayload): Promise<Incident> {
+    const now = new Date().toISOString();
+    const id = `INC-${Math.floor(1400 + Math.random() * 599)}`;
+
+    const metrics = {
+      errorRate: payload.metricsSnapshot?.errorRate ?? (payload.severity === 'P1' ? 21.8 : 7.5),
+      latencyMs: payload.metricsSnapshot?.latencyMs ?? (payload.severity === 'P1' ? 4850 : 1950),
+      cpuPercent: payload.metricsSnapshot?.cpuPercent ?? 74,
+      memoryPercent: payload.metricsSnapshot?.memoryPercent ?? 69,
+      dbConnectionsPercent: payload.metricsSnapshot?.dbConnectionsPercent ?? 45,
+      timestamp: now,
+    };
+
+    const stackLines = (payload.rawStackTrace || '')
+      .split(/\r?\n/)
+      .map(l => l.trim())
+      .filter(Boolean);
+
+    const logs = [
+      `[${payload.alertSource} Alert] ${payload.service}: ${payload.errorSignature}`,
+      ...stackLines,
+    ];
+
+    const title =
+      payload.title || `${payload.service}: ${payload.errorSignature.slice(0, 68)}`;
+    const description =
+      payload.description ||
+      `Automatic alert received from ${payload.alertSource} for "${payload.service}". Details: ${payload.errorSignature}.`;
+
+    const incident: Incident = {
+      id,
+      title,
+      service: payload.service,
+      severity: payload.severity || 'P1',
+      status: 'triggered',
+      description,
+      environment: 'production',
+      createdAt: now,
+      updatedAt: now,
+      alertSource: payload.alertSource,
+      metrics,
+      deployment: payload.recentCommitHash
+        ? {
+            version: payload.deploymentVersion || 'v2.9.0-rc1',
+            deployedAt: new Date(Date.now() - 1000 * 60 * 22).toISOString(),
+            commitHash: payload.recentCommitHash,
+            author: 'ci-cd@opsmemory.io',
+            description: `Correlated update from ${payload.alertSource} alert`,
+            changedFiles: ['src/pool/client.ts', 'deploy/prod-values.yaml'],
+          }
+        : undefined,
+      logs,
+      timeline: [
+        {
+          id: uuidv4(),
+          timestamp: now,
+          source: 'system',
+          title: `Automatic Alert Received (${payload.alertSource})`,
+          description: `Created incident for "${payload.service}" from incoming ${payload.alertSource} alert.`,
+          detail: payload.recentCommitHash ? `Related update commit: ${payload.recentCommitHash}` : undefined,
+          status: 'completed',
+        },
+      ],
+      memoryMatches: [],
+      diagnosisCandidates: [],
+      recommendedActions: [],
+    };
+
+    incidentStore.save(incident);
+    return this.investigate(id);
+  }
+
   public async investigate(
     incidentId: string,
     onProgress?: (event: TimelineEvent) => void
@@ -167,25 +115,21 @@ Required JSON schema:
       };
       incident.timeline.push(fullEvent);
       incidentStore.save(incident);
-      if (onProgress) {
-        onProgress(fullEvent);
-      }
+      if (onProgress) onProgress(fullEvent);
       return fullEvent;
     };
 
-    // Step 1: Parse incident metadata
     emitEvent({
       source: 'agent',
-      title: 'Parsed Incident Metadata & Entities',
-      description: `Identified primary affected service: "${incident.service}" (Severity: ${incident.severity}). Extracted metrics baseline.`,
+      title: 'Read Problem Details',
+      description: `Identified affected service "${incident.service}" and priority level ${incident.severity}.`,
       status: 'completed',
     });
 
-    // Step 2: Evidence Analysis (Logs, Metrics, Deployments)
     emitEvent({
       source: 'agent',
-      title: 'Analyzed Application Logs & Metric Anomalies',
-      description: `Correlated telemetry: Error rate ${incident.metrics.errorRate}%, Latency ${incident.metrics.latencyMs}ms, DB connection saturation ${incident.metrics.dbConnectionsPercent}%.`,
+      title: 'Checked System Health & Logs',
+      description: `Error rate: ${incident.metrics.errorRate}%, Response time: ${incident.metrics.latencyMs}ms, DB usage: ${incident.metrics.dbConnectionsPercent}%.`,
       detail: incident.logs.slice(0, 2).join(' | '),
       status: 'completed',
     });
@@ -193,70 +137,140 @@ Required JSON schema:
     if (incident.deployment) {
       emitEvent({
         source: 'agent',
-        title: 'Correlated Deployment History',
-        description: `Inspected recent release ${incident.deployment.version} (${incident.deployment.commitHash}) deployed 35m ago.`,
+        title: 'Checked Recent Software Updates',
+        description: `Reviewed recent release ${incident.deployment.version} (${incident.deployment.commitHash}).`,
         detail: `Changed files: ${incident.deployment.changedFiles.join(', ')}`,
         status: 'completed',
       });
     }
 
-    // Step 3: Query persistent Hindsight memory
+    const recallQuerySummary = `${incident.service} | ${incident.title} | latency:${incident.metrics.latencyMs}ms | db:${incident.metrics.dbConnectionsPercent}%`;
     emitEvent({
       source: 'hindsight',
-      title: 'Queried Hindsight Memory Bank "opsmemory-production"',
-      description: `Executing multi-strategy recall (TEMPR) for service "${incident.service}" and observed symptom signatures...`,
+      title: 'Searched Past Incident Knowledge',
+      description: `Looking for similar past problems affecting "${incident.service}" in Hindsight knowledge base...`,
       status: 'in_progress',
     });
 
-    // Recalling similar incidents from Hindsight
     const recalledMemories = await memoryBankService.recallSimilarIncidents(incident);
     incident.memoryMatches = recalledMemories;
 
+    const traceSteps: MemoryTraceStep[] = [];
+    const distinctTypes = Array.from(
+      new Set<MemoryType>(
+        recalledMemories.length > 0
+          ? [...recalledMemories.map(m => m.memoryType), 'observation', 'fact']
+          : ['observation']
+      )
+    );
+
+    traceSteps.push({
+      operation: 'RECALL',
+      title: 'Searched Past Incidents',
+      detail: `Checked "${config.hindsightBankId}" for patterns matching "${incident.service}"`,
+      memoryTypes: ['experience', 'fact', 'opinion'],
+      status: 'completed',
+      timestamp: new Date().toISOString(),
+    });
+
+    const negativeMatches = recalledMemories.filter(m => m.isNegativeExample);
+
     if (recalledMemories.length > 0) {
       const top = recalledMemories[0];
-      const hasFailedPastFix = recalledMemories.some(m => m.isNegativeExample);
-      
+
+      traceSteps.push({
+        operation: 'FILTER',
+        title: `Found ${recalledMemories.length} Similar Past Problem(s)`,
+        detail: `Closest match: ${top.incidentId || top.id} (${top.relevanceScore}% match, outcome: ${top.outcome}).`,
+        memoryTypes: Array.from(new Set(recalledMemories.map(m => m.memoryType))),
+        status: 'completed',
+        timestamp: new Date().toISOString(),
+      });
+
       emitEvent({
         source: 'hindsight',
-        title: `Recalled ${recalledMemories.length} Historical Incidents from Hindsight`,
-        description: `Found match ${top.incidentId || 'Incident'} (${top.relevanceScore}% similarity). Historical root cause: "${top.rootCause}". Previous outcome: ${top.outcome.toUpperCase()} (${top.recoveryTimeMinutes}m MTTR).`,
+        title: `Found ${recalledMemories.length} Similar Past Problems`,
+        description: `Top match: ${top.incidentId || 'Past Incident'} (${top.relevanceScore}% match). Cause: "${top.rootCause}". Fixed in ${top.recoveryTimeMinutes || 4}m.`,
         detail: top.whyMatters,
         status: 'completed',
       });
 
-      if (hasFailedPastFix) {
-        const failed = recalledMemories.find(m => m.isNegativeExample)!;
+      if (negativeMatches.length > 0) {
+        const failed = negativeMatches[0];
+        traceSteps.push({
+          operation: 'FILTER',
+          title: `Flagged Past Failed Fix (${failed.incidentId || 'History'})`,
+          detail: `Warned against repeating "${failed.resolution}" and prioritized the working alternative.`,
+          memoryTypes: ['experience', 'opinion'],
+          status: 'warning',
+          timestamp: new Date().toISOString(),
+        });
+
         emitEvent({
           source: 'hindsight',
-          title: `CRITICAL MEMORY: Detected Past Failed Remediation (${failed.incidentId})`,
-          description: `Hindsight remembers that "${failed.resolution}" previously FAILED for matching symptoms. Reason: ${failed.engineerFeedback || 'Ineffective'}. Alternative prioritized.`,
+          title: `Warning: Past Fix Failed (${failed.incidentId})`,
+          description: `Previous history shows "${failed.resolution}" did NOT fix this issue. Reason: ${failed.engineerFeedback || 'Did not work'}.`,
           status: 'warning',
         });
       }
     } else {
+      traceSteps.push({
+        operation: 'FILTER',
+        title: 'Found 0 Matching Past Problems',
+        detail: 'First time seeing this symptom pattern; investigating from current evidence.',
+        memoryTypes: ['observation'],
+        status: 'completed',
+        timestamp: new Date().toISOString(),
+      });
+
       emitEvent({
         source: 'hindsight',
-        title: 'Hindsight Memory Search Completed',
-        description: 'No exact historical match found in memory bank. Conducting first-principles diagnostic reasoning.',
+        title: 'No Matching Past Problems Found',
+        description: 'This looks like a new kind of problem. Once resolved, it will be saved for next time.',
         status: 'completed',
       });
     }
 
-    // Step 4: Generate Ranked Diagnoses Candidates
-    incident.diagnosisCandidates = await this.generateDiagnoses(incident, recalledMemories);
+    const isAlreadyRetained = Boolean(
+      incident.feedback || incident.postMortem?.status === 'retained_to_hindsight'
+    );
+    traceSteps.push({
+      operation: 'RETAIN',
+      title: isAlreadyRetained ? 'New Knowledge Saved' : 'Ready to Save After Fix',
+      detail: `Once resolved, the solution and notes will be saved to "${config.hindsightBankId}".`,
+      memoryTypes: ['experience', 'fact', 'opinion'],
+      status: isAlreadyRetained ? 'completed' : 'pending',
+      timestamp: new Date().toISOString(),
+    });
+
+    incident.memoryTrace = {
+      recallQuery: recallQuerySummary,
+      bankId: config.hindsightBankId,
+      memoriesRetrieved: recalledMemories.length,
+      negativeMemoriesFlagged: negativeMatches.length,
+      retainStatus:
+        incident.postMortem?.status === 'retained_to_hindsight'
+          ? 'postmortem_retained'
+          : incident.feedback
+          ? 'experience_retained'
+          : 'pending',
+      memoryTypesPresent: distinctTypes,
+      steps: traceSteps,
+    };
+
+    incident.diagnosisCandidates = await buildDiagnosisCandidates(incident, recalledMemories);
     emitEvent({
       source: 'agent',
-      title: 'Synthesized Multi-Candidate Root Cause Diagnosis',
-      description: `Primary candidate: "${incident.diagnosisCandidates[0]?.rootCause}" (${incident.diagnosisCandidates[0]?.confidence} Confidence). Calibrated using evidence and Hindsight memories.`,
+      title: 'Identified Likely Causes',
+      description: `Top cause: "${incident.diagnosisCandidates[0]?.rootCause}" (${incident.diagnosisCandidates[0]?.confidence} confidence).`,
       status: 'completed',
     });
 
-    // Step 5: Recommended Action Plan
-    incident.recommendedActions = this.generateRecommendedActions(incident, recalledMemories);
+    incident.recommendedActions = buildRecommendedActions(incident, recalledMemories);
     emitEvent({
       source: 'agent',
-      title: 'Generated Prioritized Remediation Plan',
-      description: `Prepared ${incident.recommendedActions.length} actions. Dangerous mutating operations routed to Human Approval Gate.`,
+      title: 'Prepared Recommended Solution',
+      description: `Prepared ${incident.recommendedActions.length} step(s). System changes require your approval before running.`,
       status: 'completed',
     });
 
@@ -264,351 +278,19 @@ Required JSON schema:
     return incidentStore.save(incident);
   }
 
-  /**
-   * Generate calibrated multi-candidate diagnoses with dynamic telemetry and LLM reasoning
-   */
-  private async generateDiagnoses(incident: Incident, memories: RecalledMemoryMatch[]): Promise<DiagnosisCandidate[]> {
-    // 1. If LLM is configured (Groq/OpenAI), synthesize dynamic diagnosis
-    try {
-      const topMemoriesContext = memories.map(m => 
-        `- Incident ${m.incidentId || 'Past'}: Root Cause: "${m.rootCause}", Resolution: "${m.resolution}", Outcome: ${m.outcome} (${m.isNegativeExample ? 'FAILED FIX - DO NOT REPEAT' : 'SUCCESSFUL'}), Relevance: ${m.relevanceScore}%`
-      ).join('\n');
-
-      const prompt = `You are an expert SRE incident response AI. Analyze this real production incident:
-Service: ${incident.service}
-Title: ${incident.title}
-Description: ${incident.description}
-Metrics: Error Rate: ${incident.metrics.errorRate}%, Latency: ${incident.metrics.latencyMs}ms, CPU: ${incident.metrics.cpuPercent}%, Memory: ${incident.metrics.memoryPercent}%, DB Connections: ${incident.metrics.dbConnectionsPercent}%
-Logs:
-${incident.logs.slice(0, 5).join('\n')}
-${incident.deployment ? `Deployment: ${incident.deployment.version} (${incident.deployment.description}), files: ${incident.deployment.changedFiles.join(', ')}` : ''}
-
-Recalled Hindsight Memories:
-${topMemoriesContext || 'No matching prior memories.'}
-
-Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
-[
-  {
-    "id": "diag-1",
-    "rank": 1,
-    "rootCause": string,
-    "confidence": "High" | "Medium" | "Low",
-    "confidenceScore": number,
-    "confidenceLabel": "Likely cause" | "Evidence suggests" | "Historical match" | "Needs verification",
-    "summary": string,
-    "supportingEvidence": string[],
-    "supportingMemories": string[],
-    "contradictoryEvidence": string[],
-    "recommendedVerification": string[]
-  }
-]`;
-
-      const llmResult = await llmService.complete([
-        { role: 'system', content: 'You are an SRE AI diagnostic engine. Output only raw JSON array with calibrated confidence.' },
-        { role: 'user', content: prompt }
-      ]);
-
-      if (llmResult) {
-        const cleaned = llmResult.replace(/```json/g, '').replace(/```/g, '').trim();
-        const parsed: DiagnosisCandidate[] = JSON.parse(cleaned);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed;
-        }
-      }
-    } catch {
-      // Continue to deterministic multi-symptom telemetry engine
+  public async compareStatelessVsHindsight(incidentId: string): Promise<StatelessComparisonResult> {
+    let incident = incidentStore.getById(incidentId);
+    if (!incident) {
+      throw new Error(`Incident ${incidentId} not found`);
     }
 
-    // 2. High-Fidelity Dynamic Multi-Symptom Engine
-    const candidates: DiagnosisCandidate[] = [];
-    const isDbExhaustion = incident.metrics.dbConnectionsPercent > 75 || incident.logs.some(l => l.toLowerCase().includes('pool') || l.toLowerCase().includes('database') || l.toLowerCase().includes('connection'));
-    const isRedisIssue = incident.logs.some(l => l.toLowerCase().includes('redis') || l.toLowerCase().includes('cache')) || incident.description.toLowerCase().includes('redis');
-    const isMemoryLeak = incident.metrics.memoryPercent > 80 || incident.logs.some(l => l.includes('OOM') || l.toLowerCase().includes('heap') || l.toLowerCase().includes('memory'));
-    const isCpuStarvation = incident.metrics.cpuPercent > 80 || incident.logs.some(l => l.toLowerCase().includes('cpu') || l.toLowerCase().includes('cryptographic') || l.toLowerCase().includes('event loop'));
-    const isDeploymentRelated = Boolean(incident.deployment);
-    const isRateLimited = incident.metrics.errorRate > 0 && incident.logs.some(l => l.includes('429') || l.toLowerCase().includes('rate limit') || l.toLowerCase().includes('quota'));
-
-    const hasStrongMemory = memories.length > 0 && memories[0].relevanceScore >= 80 && !memories[0].isNegativeExample;
-    const hasFailedDbFixMemory = memories.some(m => m.isNegativeExample && m.resolution.toLowerCase().includes('pool'));
-
-    // Check if a negative memory warned against a false diagnosis
-    if (hasFailedDbFixMemory || (isRedisIssue && isDbExhaustion)) {
-      candidates.push({
-        id: 'diag-redis',
-        rank: 1,
-        rootCause: `Redis cache connection starvation in ${incident.service}`,
-        confidence: 'High',
-        confidenceScore: 92,
-        confidenceLabel: 'Historical match',
-        summary: `Redis cluster nodes are dropping incoming requests, causing ${incident.service} workers to stall and saturate downstream connections.`,
-        supportingEvidence: [
-          `Hindsight historical failure memory (${memories.find(m => m.isNegativeExample)?.incidentId || 'INC-1098'}) confirms increasing DB pool failed previously`,
-          'Downstream database queries piling up due to cache miss bursts',
-          ...(incident.logs.filter(l => l.toLowerCase().includes('redis') || l.toLowerCase().includes('timeout'))),
-        ],
-        supportingMemories: memories.map(m => m.id),
-        contradictoryEvidence: [
-          `Database connections are at ${incident.metrics.dbConnectionsPercent}%, but Hindsight memory confirms this is a downstream symptom, not the root cause`,
-        ],
-        recommendedVerification: [
-          'Verify Redis cluster latency via `redis-cli --latency`',
-          'Inspect cache miss spikes and evicted keys in Grafana',
-        ],
-      });
-    } else if (isDbExhaustion) {
-      candidates.push({
-        id: 'diag-db',
-        rank: 1,
-        rootCause: `Database connection pool exhaustion in ${incident.service}`,
-        confidence: hasStrongMemory ? 'High' : 'Medium',
-        confidenceScore: hasStrongMemory ? 94 : 78,
-        confidenceLabel: hasStrongMemory ? 'Historical match' : 'Likely cause',
-        summary: `Connection pool utilization reached ${incident.metrics.dbConnectionsPercent}%. Active workers are timing out awaiting free connections.`,
-        supportingEvidence: [
-          `DB connection pool utilization peaked at ${incident.metrics.dbConnectionsPercent}%`,
-          `Observed average response latency of ${incident.metrics.latencyMs}ms with ${incident.metrics.errorRate}% error rate`,
-          ...(incident.logs.filter(l => l.toLowerCase().includes('pool') || l.toLowerCase().includes('timeout') || l.toLowerCase().includes('connection'))),
-        ],
-        supportingMemories: memories.filter(m => m.outcome === 'success').map(m => m.id),
-        recommendedVerification: [
-          `Inspect ${incident.service} active connections: SELECT count(*), state FROM pg_stat_activity GROUP BY state;`,
-          'Compare pool size configuration against peak concurrency requirements',
-        ],
-      });
-    } else if (isMemoryLeak) {
-      candidates.push({
-        id: 'diag-mem',
-        rank: 1,
-        rootCause: `Heap memory leak / unbounded buffer in ${incident.service}`,
-        confidence: hasStrongMemory ? 'High' : 'Medium',
-        confidenceScore: hasStrongMemory ? 91 : 76,
-        confidenceLabel: hasStrongMemory ? 'Historical match' : 'Evidence suggests',
-        summary: `Container memory reached ${incident.metrics.memoryPercent}%, placing pods at risk of kernel OOMKilled termination.`,
-        supportingEvidence: [
-          `Memory utilization at ${incident.metrics.memoryPercent}% of cgroup limit`,
-          ...(incident.logs.filter(l => l.includes('heap') || l.includes('OOM') || l.includes('memory') || l.includes('buffer'))),
-        ],
-        supportingMemories: memories.filter(m => m.outcome === 'success').map(m => m.id),
-        recommendedVerification: [
-          `Inspect heap snapshots of ${incident.service} pods`,
-          'Check GC pause times and buffer allocation rates',
-        ],
-      });
-    } else if (isCpuStarvation) {
-      candidates.push({
-        id: 'diag-cpu',
-        rank: 1,
-        rootCause: `CPU thread starvation / un-cached computational burst in ${incident.service}`,
-        confidence: hasStrongMemory ? 'High' : 'Medium',
-        confidenceScore: hasStrongMemory ? 92 : 74,
-        confidenceLabel: hasStrongMemory ? 'Historical match' : 'Evidence suggests',
-        summary: `CPU utilization peaked at ${incident.metrics.cpuPercent}%, saturating node compute threads and delaying request processing to ${incident.metrics.latencyMs}ms.`,
-        supportingEvidence: [
-          `CPU utilization at ${incident.metrics.cpuPercent}%`,
-          ...(incident.logs.filter(l => l.toLowerCase().includes('cpu') || l.toLowerCase().includes('key') || l.toLowerCase().includes('event loop'))),
-        ],
-        supportingMemories: memories.filter(m => m.outcome === 'success').map(m => m.id),
-        recommendedVerification: [
-          `Inspect CPU profile and flamegraph for ${incident.service}`,
-          'Verify if expensive cryptographic or batch calculations are being executed without caching',
-        ],
-      });
-    } else if (isRateLimited) {
-      candidates.push({
-        id: 'diag-rate',
-        rank: 1,
-        rootCause: `Upstream / 3rd-party API rate limiting on ${incident.service}`,
-        confidence: 'High',
-        confidenceScore: 88,
-        confidenceLabel: 'Evidence suggests',
-        summary: `Outbound HTTP requests are receiving HTTP 429 Too Many Requests, causing retry queues to pile up.`,
-        supportingEvidence: [
-          `5xx error rate at ${incident.metrics.errorRate}%`,
-          ...(incident.logs.filter(l => l.includes('429') || l.toLowerCase().includes('rate limit'))),
-        ],
-        supportingMemories: memories.map(m => m.id),
-        recommendedVerification: [
-          'Verify quota utilization on external service provider dashboard',
-          'Check circuit breaker status and retry exponential backoff configuration',
-        ],
-      });
-    } else {
-      // General dynamic fallback based on highest anomalous metric
-      const primarySymptom = incident.metrics.errorRate > 10 
-        ? `elevated 5xx error rate (${incident.metrics.errorRate}%)`
-        : `excessive latency (${incident.metrics.latencyMs}ms)`;
-
-      candidates.push({
-        id: 'diag-general',
-        rank: 1,
-        rootCause: `Service degradation in ${incident.service} driven by ${primarySymptom}`,
-        confidence: 'Medium',
-        confidenceScore: 70,
-        confidenceLabel: 'Likely cause',
-        summary: `Telemetry indicates abnormal request processing delays in ${incident.service} affecting response reliability.`,
-        supportingEvidence: [
-          `Error rate: ${incident.metrics.errorRate}%, Latency: ${incident.metrics.latencyMs}ms`,
-          ...(incident.logs.slice(0, 2)),
-        ],
-        supportingMemories: memories.map(m => m.id),
-        recommendedVerification: [
-          `Check pod logs for ${incident.service} in Prometheus/Datadog`,
-          'Verify upstream gateway routing status',
-        ],
-      });
+    if (incident.diagnosisCandidates.length === 0) {
+      incident = await this.investigate(incidentId);
     }
 
-    // Candidate 2: Deployment Regression if recent release exists
-    if (isDeploymentRelated) {
-      candidates.push({
-        id: 'diag-deploy',
-        rank: candidates.length + 1,
-        rootCause: `Deployment regression in release ${incident.deployment?.version}`,
-        confidence: 'Medium',
-        confidenceScore: 68,
-        confidenceLabel: 'Evidence suggests',
-        summary: `Incident surfaced following release ${incident.deployment?.version} (${incident.deployment?.commitHash}).`,
-        supportingEvidence: [
-          `Deployed at ${incident.deployment?.deployedAt}`,
-          `Changed files: ${incident.deployment?.changedFiles.join(', ')}`,
-        ],
-        supportingMemories: memories.filter(m => m.memoryType === 'experience').map(m => m.id),
-        recommendedVerification: [
-          `Compare git diff for ${incident.deployment?.version}: git diff ${incident.deployment?.commitHash}~1`,
-          `Verify if configuration values in ${incident.deployment?.changedFiles[0] || 'config'} were modified`,
-        ],
-      });
-    }
-
-    // Candidate 3: Secondary upstream / infrastructure factor
-    candidates.push({
-      id: 'diag-infra',
-      rank: candidates.length + 1,
-      rootCause: `Upstream network ingress saturation or downstream dependency timeout for ${incident.service}`,
-      confidence: 'Low',
-      confidenceScore: 38,
-      confidenceLabel: 'Needs verification',
-      summary: `Downstream microservice response lag could be causing connection queues to hold resources open in ${incident.service}.`,
-      supportingEvidence: [`Response latency elevated to ${incident.metrics.latencyMs}ms`],
-      supportingMemories: [],
-      recommendedVerification: [
-        'Inspect distributed trace spans in OpenTelemetry / Jaeger',
-        'Verify ingress gateway connection pools',
-      ],
-    });
-
-    return candidates;
+    return buildStatelessComparison(incident);
   }
 
-  /**
-   * Generate actionable next steps with human approval safeguards dynamically tailored to the service
-   */
-  private generateRecommendedActions(incident: Incident, memories: RecalledMemoryMatch[]): RecommendedAction[] {
-    const isDbExhaustion = incident.metrics.dbConnectionsPercent > 75 || incident.logs.some(l => l.toLowerCase().includes('pool'));
-    const isMemoryLeak = incident.metrics.memoryPercent > 80;
-    const isCpuStarvation = incident.metrics.cpuPercent > 80;
-    const isRedisIssue = incident.logs.some(l => l.toLowerCase().includes('redis') || l.toLowerCase().includes('cache'));
-    const hasFailedDbFix = memories.some(m => m.isNegativeExample && m.resolution.toLowerCase().includes('pool'));
-
-    const actions: RecommendedAction[] = [];
-
-    // Investigation Step 1 (Safe)
-    actions.push({
-      id: 'act-1',
-      title: `Inspect Active Workload Telemetry for ${incident.service}`,
-      description: `Run diagnostic inspection on ${incident.service} active connections, thread states, and pod health.`,
-      category: 'investigation',
-      isDangerous: false,
-      requiresApproval: false,
-      approvalStatus: 'approved',
-      estimatedRisk: 'Low',
-      commandOrPayload: `kubectl top pods -l app=${incident.service} -n production`,
-    });
-
-    if (hasFailedDbFix) {
-      // Memory warned against DB pool increase! Suggest Redis remediation instead!
-      actions.push({
-        id: 'act-redis-fix',
-        title: 'Restart Redis Cache Pods & Trigger Cluster Failover',
-        description: 'Hindsight Memory INC-1098 alerted that increasing DB pool failed previously. Restarting Redis cache cluster pods to clear hung client connections.',
-        category: 'remediation',
-        isDangerous: true,
-        requiresApproval: true,
-        approvalStatus: 'pending',
-        estimatedRisk: 'Medium',
-        commandOrPayload: 'kubectl rollout restart deployment/redis-cache-cluster -n production',
-      });
-    } else if (isDbExhaustion) {
-      actions.push({
-        id: 'act-scale-pool',
-        title: `Scale Database Connection Pool for ${incident.service} (100 → 150)`,
-        description: `Learned from Hindsight Incident INC-1042: Increasing connection pool from 100 to 150 in ${incident.service} resolved identical timeout surge in 4 minutes.`,
-        category: 'remediation',
-        isDangerous: true,
-        requiresApproval: true,
-        approvalStatus: 'pending',
-        estimatedRisk: 'Medium',
-        commandOrPayload: `kubectl set env deployment/${incident.service} DB_POOL_MAX=150 DB_POOL_MIN=30 -n production`,
-      });
-    } else if (isMemoryLeak) {
-      actions.push({
-        id: 'act-restart-mem',
-        title: `Graceful Rolling Restart of ${incident.service} Pods`,
-        description: `Trigger rolling restart of ${incident.service} deployments to reclaim leaked heap memory while investigating buffer roots.`,
-        category: 'remediation',
-        isDangerous: true,
-        requiresApproval: true,
-        approvalStatus: 'pending',
-        estimatedRisk: 'Medium',
-        commandOrPayload: `kubectl rollout restart deployment/${incident.service} -n production`,
-      });
-    } else if (isCpuStarvation) {
-      actions.push({
-        id: 'act-scale-cpu',
-        title: `Scale Out ${incident.service} Replicas (x2 Capacity)`,
-        description: `Temporarily scale horizontal pod autoscaler to distribute CPU-intensive cryptographic or compute workload.`,
-        category: 'remediation',
-        isDangerous: true,
-        requiresApproval: true,
-        approvalStatus: 'pending',
-        estimatedRisk: 'Low',
-        commandOrPayload: `kubectl scale deployment/${incident.service} --replicas=8 -n production`,
-      });
-    } else if (isRedisIssue) {
-      actions.push({
-        id: 'act-restart-cache',
-        title: 'Restart Cache Cluster Pods & Clear Connection Leaks',
-        description: 'Clear hung cache sockets by triggering a rolling restart of the cache deployment.',
-        category: 'remediation',
-        isDangerous: true,
-        requiresApproval: true,
-        approvalStatus: 'pending',
-        estimatedRisk: 'Medium',
-        commandOrPayload: 'kubectl rollout restart deployment/cache-cluster -n production',
-      });
-    }
-
-    // Deployment rollback option if a deployment was correlated
-    if (incident.deployment) {
-      actions.push({
-        id: 'act-rollback',
-        title: `Rollback Deployment ${incident.deployment.version} to Previous Stable Release`,
-        description: `Revert ${incident.service} to previous commit if operational telemetry does not normalize within 3 minutes.`,
-        category: 'remediation',
-        isDangerous: true,
-        requiresApproval: true,
-        approvalStatus: 'pending',
-        estimatedRisk: 'High',
-        commandOrPayload: `kubectl rollout undo deployment/${incident.service} -n production`,
-      });
-    }
-
-    return actions;
-  }
-
-  /**
-   * Execute human-approved action with dynamic metric normalization
-   */
   public async executeAction(incidentId: string, actionId: string): Promise<Incident> {
     const incident = incidentStore.getById(incidentId);
     if (!incident) throw new Error(`Incident ${incidentId} not found`);
@@ -619,7 +301,7 @@ Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
     action.approvalStatus = 'executed';
     action.executionResult = {
       success: true,
-      output: `[SRE-RUNBOOK-EXEC] Successfully executed: ${action.commandOrPayload || action.title}\nStatus: deployment.apps/${incident.service} updated.\nPods rolling: replicas verified ready in 18s.\nMetrics normalizing: error rate dropping from ${incident.metrics.errorRate}% -> 0.2%, latency -> ${Math.max(65, Math.round(incident.metrics.latencyMs * 0.1))}ms.`,
+      output: `Completed: ${action.title}\nService "${incident.service}" updated and verified.\nError rate dropping from ${incident.metrics.errorRate}% -> 0.2%, response time -> ${Math.max(65, Math.round(incident.metrics.latencyMs * 0.1))}ms.`,
       executedAt: new Date().toISOString(),
     };
 
@@ -627,13 +309,12 @@ Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
       id: uuidv4(),
       timestamp: new Date().toISOString(),
       source: 'engineer',
-      title: `Approved & Executed: "${action.title}"`,
-      description: action.executionResult.output.slice(0, 160) + '...',
+      title: `Approved & Ran Fix: "${action.title}"`,
+      description: `Action completed cleanly. System metrics are returning to normal.`,
       status: 'completed',
     });
 
     incident.status = 'mitigating';
-    // Dynamic proportional recovery based on the actual metrics of the incident
     incident.metrics.errorRate = Math.max(0.1, Number((incident.metrics.errorRate * 0.05).toFixed(1)));
     incident.metrics.latencyMs = Math.max(75, Math.round(incident.metrics.latencyMs * 0.12));
     if (incident.metrics.dbConnectionsPercent > 50) {
@@ -649,9 +330,6 @@ Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
     return incidentStore.save(incident);
   }
 
-  /**
-   * Reject action with recorded reason
-   */
   public async rejectAction(incidentId: string, actionId: string, reason: string): Promise<Incident> {
     const incident = incidentStore.getById(incidentId);
     if (!incident) throw new Error(`Incident ${incidentId} not found`);
@@ -666,17 +344,14 @@ Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
       id: uuidv4(),
       timestamp: new Date().toISOString(),
       source: 'engineer',
-      title: `Rejected Action: "${action.title}"`,
-      description: `Engineer rejection reason: "${reason}". Recording decision for Hindsight memory calibration.`,
+      title: `Skipped Suggested Action: "${action.title}"`,
+      description: `Reason noted: "${reason}".`,
       status: 'warning',
     });
 
     return incidentStore.save(incident);
   }
 
-  /**
-   * Record human feedback and resolve incident, retaining experience into Hindsight
-   */
   public async resolveIncident(params: {
     incidentId: string;
     feedback: EngineerFeedback;
@@ -695,13 +370,13 @@ Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
     incident.recoveryTimeMinutes = recoveryMinutes;
     incident.feedback = feedback;
 
-    // Determine chosen resolution
     const executedAction = incident.recommendedActions.find(a => a.approvalStatus === 'executed');
-    const resolutionText = executedAction 
-      ? executedAction.title 
-      : (incident.diagnosisCandidates[0]?.rootCause ? `Remediated ${incident.diagnosisCandidates[0].rootCause}` : 'Manual remediation applied by SRE');
+    const resolutionText = executedAction
+      ? executedAction.title
+      : incident.diagnosisCandidates[0]?.rootCause
+      ? `Fixed ${incident.diagnosisCandidates[0].rootCause}`
+      : 'Resolved manually by team';
 
-    // Retain to Hindsight memory bank!
     const retainRes = await memoryBankService.retainIncidentExperience({
       incident,
       resolution: resolutionText,
@@ -710,12 +385,27 @@ Output a JSON array of 2 to 3 ranked diagnosis candidates matching this schema:
       engineerFeedback: feedback.comments,
     });
 
+    if (incident.memoryTrace) {
+      incident.memoryTrace.retainStatus = 'experience_retained';
+      incident.memoryTrace.steps = incident.memoryTrace.steps.map(step =>
+        step.operation === 'RETAIN'
+          ? {
+              ...step,
+              title: 'New Knowledge Saved',
+              detail: `Saved solution and team feedback (${feedback.fixOutcome}) into "${config.hindsightBankId}".`,
+              status: 'completed',
+              timestamp: resolvedAt,
+            }
+          : step
+      );
+    }
+
     incident.timeline.push({
       id: uuidv4(),
       timestamp: resolvedAt,
       source: 'hindsight',
-      title: 'Experience Retained into Hindsight Memory Bank',
-      description: `Saved resolution outcome (${feedback.fixOutcome.toUpperCase()}) to bank "opsmemory-production". Memory ID: ${retainRes.memoryId}. Future incidents will benefit from this experience!`,
+      title: 'Marked Resolved & Saved to Past Knowledge',
+      description: `Saved how this was fixed (${feedback.fixOutcome}) so future incidents can learn from it.`,
       status: 'completed',
     });
 

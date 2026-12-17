@@ -1,17 +1,18 @@
 import React, { useState, useEffect } from 'react';
+import { Sidebar, AppView } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
 import { IncidentDetail } from './components/IncidentDetail';
 import { LearningLoopView } from './components/LearningLoopView';
 import { MemoryExplorer } from './components/MemoryExplorer';
 import { SimulationLauncher } from './components/SimulationLauncher';
+import { SettingsView } from './components/SettingsView';
 import { CreateIncidentModal } from './components/CreateIncidentModal';
 import { LoginPage, UserProfile } from './components/LoginPage';
-import { Incident, DashboardStats } from './types';
+import { Incident, DashboardStats, LlmStatus } from './types';
 import { api } from './api/client';
 
 export const App: React.FC = () => {
-  // Authentication State
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
     try {
       const stored = localStorage.getItem('opsmemory_user');
@@ -21,15 +22,22 @@ export const App: React.FC = () => {
     }
   });
 
-  // Navigation State within Console
-  const [currentView, setCurrentView] = useState<'dashboard' | 'incident' | 'learning' | 'memory' | 'simulator'>('dashboard');
+  const [currentView, setCurrentView] = useState<AppView>('dashboard');
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
-  const [hindsightConnected, setHindsightConnected] = useState(true);
+  const [hindsightConnected, setHindsightConnected] = useState(false);
+  const [hindsightModeLabel, setHindsightModeLabel] = useState('Local Active Mirror');
   const [hindsightBankId, setHindsightBankId] = useState('opsmemory-production');
+  const [llmStatus, setLlmStatus] = useState<LlmStatus>({
+    provider: 'Groq',
+    model: 'openai/gpt-oss-120b',
+    groqConfigured: false,
+    mode: 'offline_fallback',
+  });
 
   const loadData = async () => {
     try {
@@ -41,8 +49,20 @@ export const App: React.FC = () => {
       setIncidents(incidentList);
       setStats(dashboardStats);
       if (health?.hindsight) {
-        setHindsightConnected(health.hindsight.isLiveDaemon || health.hindsight.status === 'active_mirror');
+        const live = Boolean(health.hindsight.isLiveDaemon);
+        setHindsightConnected(live);
+        setHindsightModeLabel(
+          health.hindsight.modeLabel ||
+            (live
+              ? health.hindsight.isCloud
+                ? 'Live Hindsight Cloud'
+                : 'Live Hindsight Server'
+              : 'Local Active Mirror')
+        );
         if (health.hindsight.bankId) setHindsightBankId(health.hindsight.bankId);
+      }
+      if (health?.llm) {
+        setLlmStatus(health.llm);
       }
     } catch (err) {
       console.error('Failed to load initial application state', err);
@@ -68,6 +88,15 @@ export const App: React.FC = () => {
     loadData();
   };
 
+  const handleUpdateUser = (updated: UserProfile) => {
+    setCurrentUser(updated);
+    try {
+      localStorage.setItem('opsmemory_user', JSON.stringify(updated));
+    } catch (e) {
+      console.error('Failed to persist updated profile', e);
+    }
+  };
+
   const handleSignOut = () => {
     setCurrentUser(null);
     try {
@@ -90,7 +119,7 @@ export const App: React.FC = () => {
   };
 
   const handleIncidentUpdated = (updated: Incident) => {
-    setIncidents(prev => prev.map(inc => inc.id === updated.id ? updated : inc));
+    setIncidents(prev => prev.map(inc => (inc.id === updated.id ? updated : inc)));
     loadData();
   };
 
@@ -98,6 +127,10 @@ export const App: React.FC = () => {
     setIncidents(prev => [incident, ...prev]);
     setSelectedIncidentId(incident.id);
     setCurrentView('incident');
+    if (incident.diagnosisCandidates && incident.diagnosisCandidates.length > 0) {
+      loadData();
+      return;
+    }
     try {
       const investigated = await api.investigateIncident(incident.id);
       handleIncidentUpdated(investigated);
@@ -107,7 +140,7 @@ export const App: React.FC = () => {
   };
 
   const handleResetData = async () => {
-    if (window.confirm('Reset all demo data and historical memories to defaults?')) {
+    if (window.confirm('Reset all sample incidents and memories back to initial defaults?')) {
       await api.resetData();
       await loadData();
       setCurrentView('dashboard');
@@ -115,7 +148,6 @@ export const App: React.FC = () => {
     }
   };
 
-  // If user is unauthenticated, show the dedicated enterprise LoginPage
   if (!currentUser) {
     return <LoginPage onLoginSuccess={handleAuthSuccess} />;
   }
@@ -124,79 +156,92 @@ export const App: React.FC = () => {
   const activeCount = incidents.filter(i => i.status !== 'resolved').length;
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col selection:bg-blue-100 selection:text-blue-900">
-      {/* Global SRE Light Header */}
-      <Header
+    <div className="min-h-screen bg-[#F4F7FB] text-slate-900 flex selection:bg-blue-100 selection:text-blue-900">
+      {/* Deep Navy Navigation Sidebar */}
+      <Sidebar
         currentView={currentView}
         onNavigate={setCurrentView}
         activeIncidentsCount={activeCount}
         hindsightConnected={hindsightConnected}
-        hindsightBankId={hindsightBankId}
-        onOpenCreate={() => setIsCreateModalOpen(true)}
-        onOpenSimulator={() => setCurrentView('simulator')}
-        onReset={handleResetData}
+        hindsightModeLabel={hindsightModeLabel}
+        llmStatus={llmStatus}
         currentUser={currentUser}
         onSignOut={handleSignOut}
+        mobileOpen={mobileNavOpen}
+        onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      {/* Main App Content Viewport */}
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-12">
-        {currentView === 'dashboard' && (
-          <Dashboard
-            incidents={incidents}
-            stats={stats}
-            onSelectIncident={handleSelectIncident}
-            onOpenCreate={() => setIsCreateModalOpen(true)}
-            onOpenSimulator={() => setCurrentView('simulator')}
-          />
-        )}
+      {/* Right Workspace Column */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <Header
+          currentView={currentView}
+          activeIncidentsCount={activeCount}
+          hindsightConnected={hindsightConnected}
+          onOpenCreate={() => setIsCreateModalOpen(true)}
+          onReset={handleResetData}
+          onOpenMobileNav={() => setMobileNavOpen(true)}
+        />
 
-        {currentView === 'incident' && selectedIncident && (
-          <IncidentDetail
-            incident={selectedIncident}
-            onBack={() => setCurrentView('dashboard')}
-            onIncidentUpdated={handleIncidentUpdated}
-            onOpenExplorer={() => setCurrentView('memory')}
-          />
-        )}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7">
+          {currentView === 'dashboard' && (
+            <Dashboard
+              incidents={incidents}
+              stats={stats}
+              currentUser={currentUser}
+              onSelectIncident={handleSelectIncident}
+              onOpenCreate={() => setIsCreateModalOpen(true)}
+              onOpenSimulator={() => setCurrentView('simulator')}
+            />
+          )}
 
-        {currentView === 'learning' && (
-          <LearningLoopView />
-        )}
+          {currentView === 'incident' && selectedIncident && (
+            <IncidentDetail
+              incident={selectedIncident}
+              onBack={() => setCurrentView('dashboard')}
+              onIncidentUpdated={handleIncidentUpdated}
+              onOpenExplorer={() => setCurrentView('memory')}
+              currentUser={currentUser}
+            />
+          )}
 
-        {currentView === 'memory' && (
-          <MemoryExplorer />
-        )}
+          {currentView === 'learning' && (
+            <LearningLoopView onNavigate={tab => setCurrentView(tab)} />
+          )}
 
-        {currentView === 'simulator' && (
-          <SimulationLauncher
-            onScenarioLaunched={handleScenarioLaunched}
-          />
-        )}
-      </main>
+          {currentView === 'memory' && <MemoryExplorer />}
 
-      {/* Global Incident Creation Modal */}
+          {currentView === 'simulator' && (
+            <SimulationLauncher onScenarioLaunched={handleScenarioLaunched} />
+          )}
+
+          {currentView === 'settings' && (
+            <SettingsView
+              currentUser={currentUser}
+              onUpdateUser={handleUpdateUser}
+              hindsightConnected={hindsightConnected}
+              hindsightModeLabel={hindsightModeLabel}
+              hindsightBankId={hindsightBankId}
+              llmStatus={llmStatus}
+              onReset={handleResetData}
+            />
+          )}
+        </main>
+
+        <footer className="bg-white border-t border-slate-200/80 py-3.5 mt-auto">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
+            <span>OpsMemory AI — Smart Incident Tracking &amp; Learning</span>
+            <span>
+              Knowledge Engine: <strong className="font-medium text-[#0F1B33]">{hindsightModeLabel}</strong>
+            </span>
+          </div>
+        </footer>
+      </div>
+
       <CreateIncidentModal
         isOpen={isCreateModalOpen}
         onClose={() => setIsCreateModalOpen(false)}
         onCreated={handleIncidentCreated}
       />
-
-      {/* Console Footer */}
-      <footer className="bg-white border-t border-slate-200 py-4 mt-auto">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-          <div className="flex items-center space-x-2">
-            <span className="font-bold text-slate-800">OpsMemory AI</span>
-            <span>•</span>
-            <span>Autonomous Incident Response</span>
-            <span>•</span>
-            <span className="text-emerald-700 font-medium">Hindsight Active</span>
-          </div>
-          <div>
-            Hindsight Memory Bank: <code className="font-mono font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">{hindsightBankId}</code>
-          </div>
-        </div>
-      </footer>
     </div>
   );
 };

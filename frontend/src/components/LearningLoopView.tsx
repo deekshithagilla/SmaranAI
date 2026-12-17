@@ -1,285 +1,280 @@
 import React, { useState } from 'react';
-import { 
-  Brain, 
-  ArrowDown, 
-  ArrowRight, 
-  CheckCircle2, 
-  XCircle, 
-  Sparkles, 
-  TrendingUp, 
-  ShieldAlert, 
-  Clock, 
-  Zap,
-  RotateCw,
-  Layers,
-  Database
+import {
+  AlertCircle,
+  Search,
+  CheckCircle2,
+  BookmarkCheck,
+  Sparkles,
+  Clock,
+  ShieldAlert,
+  ArrowRight,
 } from 'lucide-react';
 
-export const LearningLoopView: React.FC = () => {
-  const [selectedIncident, setSelectedIncident] = useState<number>(1);
+interface LearningLoopViewProps {
+  onNavigate?: (tab: 'dashboard' | 'memory' | 'learning' | 'simulator') => void;
+}
 
-  const incidentsFlow = [
-    {
-      step: 1,
-      id: 'INC-1042',
-      title: 'First Encounter: Zero Prior Memory',
-      day: 'Day 1',
-      symptoms: '504 Timeouts, Latency 5.2s, DB Connections at 98%',
-      memoryState: 'No prior match in Hindsight bank "opsmemory-production"',
-      investigation: 'First-principles diagnostic triage from logs and metrics',
-      diagnosis: 'Database connection pool exhaustion identified',
-      resolution: 'Scaled pool from 100 → 150',
-      outcome: 'SUCCESS',
-      outcomeBadge: 'success',
-      mttr: '14.8 minutes',
-      learningImpact: 'Experience, symptoms, telemetry vectors, and engineer feedback retained into Hindsight memory.',
-      memoryRetained: 'Stored as Experience + Runbook Fact in opsmemory-production',
-    },
-    {
-      step: 2,
-      id: 'INC-1240',
-      title: 'Second Encounter: Memory Recalled!',
-      day: 'Day 18',
-      symptoms: 'Identical 504 Timeouts & DB Connection saturation at 98%',
-      memoryState: 'Hindsight immediately recalled INC-1042 with 94% relevance!',
-      investigation: 'Skipped trial-and-error; directly correlated past successful resolution',
-      diagnosis: 'Confirmed database pool exhaustion via memory match',
-      resolution: 'Pre-approved pool scaling runbook executed instantly',
-      outcome: 'SUCCESS (71% FASTER)',
-      outcomeBadge: 'success',
-      mttr: '4.2 minutes',
-      learningImpact: 'Agent confirmed confidence score (+18%), saving 10.6 minutes of downtime.',
-      memoryRetained: 'Memory weight strengthened; MTTR benchmark updated',
-    },
-    {
-      step: 3,
-      id: 'INC-1298',
-      title: 'Complex Edge Case: Failed Fix Remembered',
-      day: 'Day 35',
-      symptoms: 'Latency spike to 4.2s, DB connections elevated to 88%, Redis socket errors',
-      memoryState: 'Recalled negative experience: INC-1098 where DB pool increase FAILED!',
-      investigation: 'Negative memory alert: "Increasing DB pool failed for similar symptoms (Redis starvation)"',
-      diagnosis: 'Avoided DB pool mistake; diagnosed Redis cache cluster node starvation',
-      resolution: 'Restarted Redis cache pods and triggered clean cluster failover',
-      outcome: 'SUCCESS (AVOIDED FALSE FIX)',
-      outcomeBadge: 'success',
-      mttr: '5.1 minutes',
-      learningImpact: 'Agent prevented repeating a 28-minute outage by remembering past failed remediation.',
-      memoryRetained: 'Cross-service causal link retained: Redis starvation → DB query pileup',
-    },
-  ];
+const LEARNING_STEPS = [
+  {
+    step: 1,
+    title: 'A new problem occurs',
+    description: 'Someone reports an issue or an automatic alert detects slow responses or errors.',
+    icon: AlertCircle,
+    badgeClass: 'bg-rose-600 text-white',
+    tintClass: 'bg-rose-50/45 border-rose-200/80',
+  },
+  {
+    step: 2,
+    title: 'The system investigates it',
+    description: 'OpsMemory inspects symptoms, health metrics, recent updates, and logs.',
+    icon: Search,
+    badgeClass: 'bg-blue-600 text-white',
+    tintClass: 'bg-blue-50/45 border-blue-200/80',
+  },
+  {
+    step: 3,
+    title: 'The problem gets resolved',
+    description: 'Your team reviews the suggested fix, approves it safely, and restores service.',
+    icon: CheckCircle2,
+    badgeClass: 'bg-teal-600 text-white',
+    tintClass: 'bg-teal-50/45 border-teal-200/80',
+  },
+  {
+    step: 4,
+    title: 'The solution is saved',
+    description: 'Root cause and whether each fix worked or failed are stored permanently.',
+    icon: BookmarkCheck,
+    badgeClass: 'bg-violet-600 text-white',
+    tintClass: 'bg-violet-50/45 border-violet-200/80',
+  },
+  {
+    step: 5,
+    title: 'Future issues resolve faster',
+    description: 'Next time similar symptoms appear, OpsMemory surfaces the proven solution first.',
+    icon: Sparkles,
+    badgeClass: 'bg-[#0F1B33] text-white',
+    tintClass: 'bg-slate-50 border-slate-200',
+  },
+];
+
+const PAYMENT_EXAMPLE_STAGES = [
+  {
+    id: 'day1',
+    label: 'First Time',
+    badge: 'No Past History Yet',
+    badgeClass: 'bg-slate-100 text-slate-700 border border-slate-200',
+    title: 'Day 1: Payment service slows down after an update',
+    timeTaken: '22 minutes to resolve',
+    situation:
+      'Customers report slow checkout (nearly 5 seconds per request). OpsMemory searches past knowledge, finds no previous match, and runs a full check of system metrics.',
+    outcome:
+      'It identifies that database connections reached 98%. The engineer increases the connection limit from 100 to 150, confirms checkout recovers, and saves the summary.',
+    memoryCreated: 'Saved: "Payment slowdown + 98% database connections fixed by raising limit to 150."',
+  },
+  {
+    id: 'day18',
+    label: 'Second Time',
+    badge: 'Past Knowledge Used',
+    badgeClass: 'bg-teal-50 text-teal-800 border border-teal-200',
+    title: 'Day 18: Similar payment slowdown returns',
+    timeTaken: '4 minutes to resolve',
+    situation:
+      'Checkout slows down again with high database connection usage. Before anyone starts guessing, OpsMemory immediately recognizes the same pattern from Day 1.',
+    outcome:
+      'OpsMemory highlights the earlier incident, reminds the team what worked in 4 minutes last time, and prioritizes the right fix right away.',
+    memoryCreated: 'Time saved: ~18 minutes of manual log digging skipped.',
+  },
+  {
+    id: 'day35',
+    label: 'Avoiding Mistakes',
+    badge: 'Failed Fix Avoided',
+    badgeClass: 'bg-amber-50 text-amber-800 border border-amber-200',
+    title: 'Day 35: Slow checkout caused by a different bottleneck',
+    timeTaken: 'Prevented wasted effort',
+    situation:
+      'A previous incident proved that raising database connections does NOT help when cache storage is overloaded. OpsMemory remembers both successes and failures.',
+    outcome:
+      'Instead of repeating a fix that failed earlier, OpsMemory warns the team not to touch the database limit and points directly to checking cache timeouts.',
+    memoryCreated: 'Result: Avoided repeating a mistake that previously failed.',
+  },
+];
+
+export const LearningLoopView: React.FC<LearningLoopViewProps> = ({ onNavigate }) => {
+  const [activeStageId, setActiveStageId] = useState<string>('day1');
+
+  const activeStage =
+    PAYMENT_EXAMPLE_STAGES.find((stage) => stage.id === activeStageId) ||
+    PAYMENT_EXAMPLE_STAGES[0];
 
   return (
-    <div className="space-y-6 pb-12 max-w-6xl mx-auto">
-      {/* Page Header */}
-      <div className="bg-white border border-indigo-100 rounded-xl p-6 shadow-sm bg-gradient-to-r from-indigo-50/50 via-blue-50/30 to-white">
-        <div className="flex items-center space-x-3">
-          <div className="w-10 h-10 rounded-lg bg-indigo-600 flex items-center justify-center text-white shadow-sm ring-2 ring-indigo-100">
-            <Brain className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center space-x-2">
-              <h1 className="text-xl font-bold text-slate-900 tracking-tight">How OpsMemory Learns</h1>
-              <span className="px-2.5 py-0.5 text-xs font-bold uppercase tracking-wider bg-indigo-100 text-indigo-800 rounded-full border border-indigo-200">
-                Closed-Loop Memory System
-              </span>
-            </div>
-            <p className="text-xs text-slate-600 mt-1">
-              Visualizing how Hindsight memory evolves across consecutive production incidents: remembering successes, recalling runbooks, and learning from past failed attempts.
-            </p>
-          </div>
-        </div>
+    <div className="space-y-6 pb-8">
+      {/* Header */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-6 bg-gradient-to-r from-violet-50/60 via-white to-teal-50/50 shadow-xs">
+        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-violet-100 text-violet-800 text-xs font-semibold mb-2">
+          <Sparkles className="w-3.5 h-3.5" />
+          Compounding Intelligence
+        </span>
+        <h1 className="text-2xl font-bold text-[#0F1B33] tracking-tight">How OpsMemory Learns</h1>
+        <p className="text-sm text-slate-600 mt-1 max-w-2xl">
+          Unlike regular tools that start from zero every time, OpsMemory remembers every resolved problem so future fixes take minutes instead of hours.
+        </p>
       </div>
 
-      {/* The Central Learning Loop Flow */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-6">
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">Incident Memory Evolution Timeline</h2>
-            <p className="text-xs text-slate-500">Click any step to inspect the agent's cognitive leap</p>
-          </div>
-          <div className="flex items-center space-x-2 text-xs">
-            <span className="flex items-center space-x-1 text-slate-500">
-              <Clock className="w-3.5 h-3.5 text-blue-600" />
-              <span>Overall MTTR Gain: <strong>-65%</strong></span>
-            </span>
-          </div>
-        </div>
-
-        {/* Step Selector Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {incidentsFlow.map((inc) => {
-            const isSelected = selectedIncident === inc.step;
+      {/* 5-Step Progression */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs">
+        <h2 className="text-sm font-semibold text-[#0F1B33] mb-4">
+          Five steps from problem to lasting team knowledge
+        </h2>
+        <div className="grid grid-cols-1 md:grid-cols-5 gap-3.5">
+          {LEARNING_STEPS.map((item, idx) => {
+            const Icon = item.icon;
             return (
               <div
-                key={inc.step}
-                onClick={() => setSelectedIncident(inc.step)}
-                className={`p-4 rounded-xl border cursor-pointer transition relative ${
-                  isSelected 
-                    ? 'bg-indigo-50/30 border-indigo-500 ring-2 ring-indigo-200 shadow-sm' 
-                    : 'bg-white border-slate-200 hover:border-slate-300'
-                }`}
+                key={item.step}
+                className={`relative rounded-xl border p-4 flex flex-col ${item.tintClass}`}
               >
-                <div className="flex items-center justify-between">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-slate-100 text-slate-700">
-                    {inc.day}
+                <div className="flex items-center justify-between mb-3">
+                  <span
+                    className={`w-7 h-7 rounded-full text-xs font-bold flex items-center justify-center ${item.badgeClass}`}
+                  >
+                    {item.step}
                   </span>
-                  <span className="font-mono text-xs font-bold text-indigo-700">
-                    {inc.id}
-                  </span>
+                  <Icon className="w-4 h-4 text-slate-500" />
                 </div>
-
-                <h3 className="text-xs font-bold text-slate-900 mt-2">
-                  {inc.title}
-                </h3>
-
-                <div className="mt-3 flex items-center justify-between text-xs pt-2 border-t border-slate-100">
-                  <span className="text-slate-500">MTTR:</span>
-                  <span className="font-bold text-slate-800">{inc.mttr}</span>
-                </div>
+                <h3 className="text-sm font-semibold text-[#0F1B33] mb-1">{item.title}</h3>
+                <p className="text-xs text-slate-600 leading-relaxed">{item.description}</p>
+                {idx < LEARNING_STEPS.length - 1 && (
+                  <ArrowRight className="hidden md:block w-4 h-4 text-slate-400 absolute -right-3 top-1/2 -translate-y-1/2 z-10 bg-white rounded-full p-0.5 border border-slate-200" />
+                )}
               </div>
             );
           })}
         </div>
+      </div>
 
-        {/* Deep Dive Card for Selected Step */}
-        {(() => {
-          const inc = incidentsFlow.find(i => i.step === selectedIncident)!;
+      {/* Realistic Example Walkthrough */}
+      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-xs space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-bold text-[#0F1B33]">
+              Real-world example: Payment service slowing down
+            </h2>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Click each stage below to see how OpsMemory improves over time.
+            </p>
+          </div>
 
-          return (
-            <div className="p-6 bg-slate-50 rounded-xl border border-indigo-100 space-y-5 animate-in fade-in duration-150">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
-                <div className="flex items-center space-x-2">
-                  <span className="w-6 h-6 rounded-full bg-indigo-600 text-white font-bold text-xs flex items-center justify-center">
-                    {inc.step}
-                  </span>
-                  <h3 className="text-sm font-bold text-slate-900">
-                    {inc.title} ({inc.id})
-                  </h3>
-                </div>
+          <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200/70">
+            {PAYMENT_EXAMPLE_STAGES.map((stage) => (
+              <button
+                key={stage.id}
+                type="button"
+                onClick={() => setActiveStageId(stage.id)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all ${
+                  activeStageId === stage.id
+                    ? 'bg-white text-[#0F1B33] shadow-xs'
+                    : 'text-slate-600 hover:text-[#0F1B33]'
+                }`}
+              >
+                {stage.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
-                <div className="flex items-center space-x-2">
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    {inc.outcome}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
-                    MTTR: {inc.mttr}
-                  </span>
-                </div>
-              </div>
-
-              {/* The Step Pipeline */}
-              <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-                {/* 1. Ingestion */}
-                <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                    1. Telemetry Ingested
-                  </span>
-                  <p className="text-slate-800 font-medium">{inc.symptoms}</p>
-                </div>
-
-                {/* 2. Hindsight Search */}
-                <div className="p-3 bg-white border border-indigo-200 rounded-lg space-y-1">
-                  <span className="text-[10px] font-bold text-indigo-700 uppercase tracking-wider block flex items-center space-x-1">
-                    <Brain className="w-3 h-3 text-indigo-600" />
-                    <span>2. Hindsight Memory Query</span>
-                  </span>
-                  <p className="text-slate-800 font-medium">{inc.memoryState}</p>
-                </div>
-
-                {/* 3. Diagnosis */}
-                <div className="p-3 bg-white border border-slate-200 rounded-lg space-y-1">
-                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
-                    3. AI Reasoning
-                  </span>
-                  <p className="text-slate-800 font-medium">{inc.diagnosis}</p>
-                </div>
-
-                {/* 4. Retention */}
-                <div className="p-3 bg-white border border-emerald-200 rounded-lg space-y-1">
-                  <span className="text-[10px] font-bold text-emerald-700 uppercase tracking-wider block flex items-center space-x-1">
-                    <Database className="w-3 h-3 text-emerald-600" />
-                    <span>4. Hindsight Retain</span>
-                  </span>
-                  <p className="text-slate-800 font-medium">{inc.memoryRetained}</p>
-                </div>
-              </div>
-
-              {/* Explanatory Callout */}
-              <div className="p-4 bg-white border border-indigo-100 rounded-lg shadow-2xs">
-                <div className="flex items-center space-x-2 text-indigo-800 font-bold text-xs">
-                  <Sparkles className="w-4 h-4 text-indigo-600" />
-                  <span>The Memory Impact:</span>
-                </div>
-                <p className="text-xs text-slate-700 mt-1 leading-relaxed">
-                  {inc.learningImpact}
-                </p>
-              </div>
+        <div className="bg-slate-50/80 rounded-xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className={`text-xs font-semibold px-2.5 py-0.5 rounded-full ${activeStage.badgeClass}`}>
+                {activeStage.badge}
+              </span>
+              <h3 className="text-base font-bold text-[#0F1B33]">{activeStage.title}</h3>
             </div>
-          );
-        })()}
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-700 bg-white px-3 py-1 rounded-full border border-blue-200">
+              <Clock className="w-3.5 h-3.5 text-blue-600" />
+              {activeStage.timeTaken}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <p className="text-xs font-semibold text-slate-500 mb-1">What happens</p>
+              <p className="text-sm text-slate-700 leading-relaxed">{activeStage.situation}</p>
+            </div>
+            <div className="bg-white rounded-xl border border-slate-200 p-4">
+              <p className="text-xs font-semibold text-violet-700 mb-1">How OpsMemory helps</p>
+              <p className="text-sm text-slate-800 leading-relaxed">{activeStage.outcome}</p>
+            </div>
+          </div>
+
+          <div
+            className={`flex items-start gap-2.5 rounded-xl px-4 py-3 border ${
+              activeStage.id === 'day35'
+                ? 'bg-amber-50 border-amber-200 text-amber-950'
+                : 'bg-violet-50 border-violet-200 text-violet-950'
+            }`}
+          >
+            {activeStage.id === 'day35' ? (
+              <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+            ) : (
+              <BookmarkCheck className="w-4 h-4 text-violet-600 shrink-0 mt-0.5" />
+            )}
+            <p className="text-xs font-semibold">{activeStage.memoryCreated}</p>
+          </div>
+        </div>
       </div>
 
-      {/* Before vs After Memory Comparison Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-        {/* Without Memory (Traditional AI / Static Runbook) */}
-        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-sm space-y-3">
-          <div className="flex items-center space-x-2 text-slate-700">
-            <XCircle className="w-5 h-5 text-rose-500" />
-            <h3 className="text-sm font-bold text-slate-900">Without Hindsight Memory</h3>
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Stateless chatbots and static wikis start every incident from scratch.
-          </p>
-          <ul className="space-y-2 text-xs text-slate-600">
-            <li className="flex items-start space-x-2">
-              <span className="text-rose-500 font-bold mt-0.5">✕</span>
-              <span>Repeats identical diagnostic queries on every recurrence</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="text-rose-500 font-bold mt-0.5">✕</span>
-              <span>Forgets which fixes worked and which fixes failed</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="text-rose-500 font-bold mt-0.5">✕</span>
-              <span>Risks re-applying dangerous, ineffective remediation attempts</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="text-rose-500 font-bold mt-0.5">✕</span>
-              <span>Average MTTR remains stagnant at 14+ minutes</span>
-            </li>
+      {/* Comparison */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-xs">
+          <h3 className="text-sm font-bold text-[#0F1B33] mb-2">
+            Without OpsMemory (Every issue starts fresh)
+          </h3>
+          <ul className="space-y-2 text-sm text-slate-600">
+            <li>• Engineers search old chat messages or guess causes</li>
+            <li>• Fixes that previously failed might be tried again by mistake</li>
+            <li>• Knowledge leaves when team members change projects</li>
           </ul>
         </div>
 
-        {/* With OpsMemory Hindsight AI */}
-        <div className="bg-white rounded-xl border border-blue-200 p-5 shadow-sm space-y-3 bg-gradient-to-br from-blue-50/20 to-white">
-          <div className="flex items-center space-x-2 text-blue-700">
-            <CheckCircle2 className="w-5 h-5 text-emerald-600" />
-            <h3 className="text-sm font-bold text-slate-900">With OpsMemory AI + Hindsight</h3>
-          </div>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Every failure becomes a permanent cognitive asset for your engineering team.
-          </p>
-          <ul className="space-y-2 text-xs text-slate-700 font-medium">
-            <li className="flex items-start space-x-2">
-              <span className="text-emerald-600 font-bold mt-0.5">✓</span>
-              <span>Instantly recalls historical incidents via multi-strategy TEMPR search</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="text-emerald-600 font-bold mt-0.5">✓</span>
-              <span>Explicitly alerts when a proposed fix previously failed (Negative Memory)</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="text-emerald-600 font-bold mt-0.5">✓</span>
-              <span>Human approval gate verifies runbook commands before execution</span>
-            </li>
-            <li className="flex items-start space-x-2">
-              <span className="text-emerald-600 font-bold mt-0.5">✓</span>
-              <span>MTTR accelerates by 71%, resolving repeated surges in under 4 minutes</span>
-            </li>
+        <div className="bg-gradient-to-br from-violet-50/60 to-teal-50/50 rounded-xl border border-violet-200 p-5 shadow-xs">
+          <h3 className="text-sm font-bold text-violet-950 mb-2">
+            With OpsMemory (Gets smarter over time)
+          </h3>
+          <ul className="space-y-2 text-sm text-slate-800">
+            <li>• Similar past incidents appear immediately when a problem starts</li>
+            <li>• Warns your team away from fixes that failed before</li>
+            <li>• Turns every solved incident into reusable guidance</li>
           </ul>
         </div>
       </div>
+
+      {onNavigate && (
+        <div className="bg-white rounded-xl border border-slate-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h3 className="text-sm font-semibold text-[#0F1B33]">See it in action</h3>
+            <p className="text-xs text-slate-600 mt-0.5">
+              Run a guided sample problem to compare answers with and without past knowledge.
+            </p>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => onNavigate('memory')}
+              className="px-4 py-2 text-xs font-semibold text-violet-700 bg-violet-50 hover:bg-violet-100 border border-violet-200 rounded-lg transition-colors"
+            >
+              Browse Past Knowledge
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('simulator')}
+              className="px-4 py-2 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-xs transition-colors"
+            >
+              Try Sample Problems
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

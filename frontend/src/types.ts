@@ -57,6 +57,25 @@ export interface RecalledMemoryMatch {
   isNegativeExample?: boolean;
 }
 
+export interface MemoryTraceStep {
+  operation: 'RECALL' | 'FILTER' | 'REFLECT' | 'RETAIN';
+  title: string;
+  detail: string;
+  memoryTypes: MemoryType[];
+  status: 'completed' | 'warning' | 'pending';
+  timestamp: string;
+}
+
+export interface MemoryTrace {
+  recallQuery: string;
+  bankId: string;
+  memoriesRetrieved: number;
+  negativeMemoriesFlagged: number;
+  retainStatus: 'pending' | 'experience_retained' | 'postmortem_retained';
+  memoryTypesPresent: MemoryType[];
+  steps: MemoryTraceStep[];
+}
+
 export interface DiagnosisCandidate {
   id: string;
   rank: number;
@@ -135,12 +154,14 @@ export interface Incident {
   logs: string[];
   timeline: TimelineEvent[];
   memoryMatches: RecalledMemoryMatch[];
+  memoryTrace?: MemoryTrace;
   diagnosisCandidates: DiagnosisCandidate[];
   recommendedActions: RecommendedAction[];
   feedback?: EngineerFeedback;
   postMortem?: PostMortem;
   isSimulated?: boolean;
   simulationScenarioId?: string;
+  alertSource?: string;
 }
 
 export interface DashboardStats {
@@ -181,4 +202,54 @@ export interface SimulationScenario {
   learningPoint: string;
   hasPriorMemory: boolean;
   priorMemoryId?: string;
+}
+
+export interface SreIntelligenceBrief {
+  bankId: string;
+  source: 'hindsight_reflect_live' | 'hindsight_reflect_mirror';
+  generatedAt: string;
+  analyzedMemoriesCount: number;
+  topRecurringPattern: string;
+  antiPatternWarning: string;
+  mttrTrendSummary: string;
+  recommendedPreventiveAction: string;
+  rawReflection?: string;
+}
+
+export interface StatelessComparisonResult {
+  incidentId: string;
+  statelessDiagnosis: string;
+  statelessSuggestedFix: string;
+  statelessRiskWarning: string;
+  statelessEstimatedMttrMinutes: number;
+  hindsightDiagnosis: string;
+  hindsightSuggestedFix: string;
+  hindsightConfidenceLabel: string;
+  recalledMemoryIds: string[];
+  recalledMemoriesSummary: string;
+  hindsightEstimatedMttrMinutes: number;
+  timeSavedMinutes: number;
+}
+
+export interface WebhookAlertPayload {
+  alertSource: string;
+  service: string;
+  severity: Severity;
+  title?: string;
+  description?: string;
+  errorSignature: string;
+  metricsSnapshot?: Partial<MetricSnapshot>;
+  recentCommitHash?: string;
+  deploymentVersion?: string;
+  rawStackTrace?: string;
+}
+
+export interface LlmStatus {
+  provider: string;
+  model: string;
+  primaryGroqModel?: string;
+  fallbackGroqModel?: string;
+  groqConfigured: boolean;
+  openaiConfigured?: boolean;
+  mode: string;
 }

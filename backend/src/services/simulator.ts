@@ -1,8 +1,6 @@
 import { v4 as uuidv4 } from 'uuid';
 import { Incident } from '../types/index.js';
 import { incidentStore } from '../db/store.js';
-import { hindsightService } from './hindsight.js';
-import { config } from '../config.js';
 
 export interface SimulationScenario {
   id: string;
@@ -19,17 +17,17 @@ export interface SimulationScenario {
 export const SCENARIOS: SimulationScenario[] = [
   {
     id: 'scenario-a-db-first',
-    name: 'Scenario A: DB Pool Exhaustion (Day 1 - Zero Prior Memory)',
+    name: '1. Slow Payment Service — First Time Seen',
     category: 'core_demo',
-    badge: 'Baseline: No Memory',
-    description: 'First time encountering a connection pool exhaustion surge. The agent must investigate from first principles without historical memories.',
-    learningPoint: 'Baseline investigation: Evaluates symptoms from scratch, requires longer triage, and stores the first resolution experience in Hindsight upon resolution.',
+    badge: 'No Past History',
+    description: 'The payment service suddenly slows down during high traffic. There are no matching past incidents saved yet.',
+    learningPoint: 'Shows how the system investigates from scratch using current logs and health numbers.',
     hasPriorMemory: false,
     initialIncident: {
-      title: 'Payments API: 504 Gateway Timeouts During Traffic Surge',
+      title: 'Payment service timing out during traffic spike',
       service: 'payments-api',
       severity: 'P1',
-      description: 'Sudden spike in checkout requests caused payments-api latency to jump from 120ms to 4800ms with a 19.8% 5xx error rate.',
+      description: 'A surge in checkout requests caused payment response time to jump to 4.8 seconds with 19.8% failing requests.',
       environment: 'production',
       metrics: {
         errorRate: 19.8,
@@ -40,34 +38,34 @@ export const SCENARIOS: SimulationScenario[] = [
         timestamp: new Date().toISOString(),
       },
       logs: [
-        '[WARN] payments-api: Pool utilization warning: 96/100 connections acquired',
-        '[ERROR] payments-api: TimeoutException: Timed out after 30000ms waiting for connection from pool "pg-pool-main"',
-        '[FATAL] payments-api: HTTP 504 Gateway Timeout for POST /v1/charges',
+        '[WARN] payments-api: Database connection pool is 96% full (96/100 connections used)',
+        '[ERROR] payments-api: Timed out waiting for a free database connection from pool "pg-pool-main"',
+        '[FATAL] payments-api: Request failed with 504 timeout on POST /v1/charges',
       ],
       deployment: {
         version: 'v2.8.0',
         deployedAt: new Date(Date.now() - 1000 * 60 * 120).toISOString(),
         commitHash: '3a8f1b2',
-        author: 'sre-team@opsmemory.io',
-        description: 'Standard maintenance release',
+        author: 'team@opsmemory.io',
+        description: 'Routine scheduled update',
         changedFiles: ['config/production.json'],
       },
     },
   },
   {
     id: 'scenario-b-db-learned',
-    name: 'Scenario B: DB Pool Exhaustion (Day 18 - Hindsight Recalled!)',
+    name: '2. Slow Payment Service — Matches Past Fix',
     category: 'core_demo',
-    badge: 'Hindsight Accelerated',
-    description: 'An identical DB connection surge occurs weeks later. The agent queries Hindsight, immediately recalls Scenario A (INC-1042), and achieves high-confidence diagnosis in seconds.',
-    learningPoint: 'The agent is 70% faster because of Hindsight memory! Confirms 94% relevance match, shows past successful resolution, and cites engineer feedback.',
+    badge: 'Uses Past Knowledge',
+    description: 'The same payment slowdown happens again weeks later. The system checks past knowledge and finds the earlier solution right away.',
+    learningPoint: 'Demonstrates how saved history cuts fix time by recognizing the exact same database limit issue.',
     hasPriorMemory: true,
     priorMemoryId: 'INC-1042',
     initialIncident: {
-      title: 'Payments API: Database Connection Saturation Under Load',
+      title: 'Payment service slow and running out of database connections',
       service: 'payments-api',
       severity: 'P1',
-      description: 'Latency spiked to 5100ms and DB connections reached 98% following marketing flash sale. Identical symptoms to INC-1042.',
+      description: 'Response time jumped to 5.1 seconds and database connections hit 98% during a flash sale — matching Past Incident INC-1042.',
       environment: 'production',
       metrics: {
         errorRate: 22.1,
@@ -78,26 +76,26 @@ export const SCENARIOS: SimulationScenario[] = [
         timestamp: new Date().toISOString(),
       },
       logs: [
-        '[WARN] payments-api: Connection pool utilization > 95% (98/100 connections acquired)',
-        '[ERROR] payments-api: Connection acquisition timeout on pg-pool-main (30000ms)',
-        '[FATAL] payments-api: HTTP 504 Gateway Timeout for POST /v1/charges/checkout',
+        '[WARN] payments-api: Database connection pool is 98% full (98/100 connections used)',
+        '[ERROR] payments-api: Timed out waiting for a database connection on pg-pool-main',
+        '[FATAL] payments-api: Request failed with 504 timeout on checkout',
       ],
     },
   },
   {
     id: 'scenario-c-failed-fix',
-    name: 'Scenario C: Failed Solution Memory (Redis Starvation)',
+    name: '3. Cache Slowdown — Avoids a Past Mistake',
     category: 'core_demo',
-    badge: 'Negative Memory',
-    description: 'Latency spikes on payments-api. DB connections are elevated (88%), tempting the engineer to increase pool size. BUT Hindsight recalls that increasing DB pool previously FAILED in INC-1098 because the actual bottleneck is Redis!',
-    learningPoint: 'OpsMemory remembers FAILED fixes! Prevents engineers from repeating past mistakes and steers diagnosis directly to Redis cache cluster remediation.',
+    badge: 'Avoids Failed Fix',
+    description: 'Payment requests slow down and database connections hit 88%. Past knowledge warns that scaling the database pool previously FAILED here because Redis cache was stuck.',
+    learningPoint: 'Shows that the system remembers what did NOT work, steering the user away from repeating a bad fix.',
     hasPriorMemory: true,
     priorMemoryId: 'INC-1098',
     initialIncident: {
-      title: 'Payments API: Checkout Latency Degradation & Intermittent Timeouts',
+      title: 'Payment checkout slowdown with cache timeouts',
       service: 'payments-api',
       severity: 'P1',
-      description: 'Latency reached 4300ms. DB connections at 88%. Redis client socket warnings observed. Engineer needs guidance on whether to scale DB pool.',
+      description: 'Response time reached 4.3 seconds and DB usage is 88%, while cache (Redis) timeout warnings are appearing in logs.',
       environment: 'production',
       metrics: {
         errorRate: 15.6,
@@ -108,25 +106,25 @@ export const SCENARIOS: SimulationScenario[] = [
         timestamp: new Date().toISOString(),
       },
       logs: [
-        '[WARN] payments-api: RedisClientTimeout: connection to redis-cluster-node-2 timed out after 5000ms',
-        '[ERROR] payments-api: Cache miss spike triggering fallback to direct database queries',
-        '[WARN] payments-api: DB connection utilization reached 88/100 due to cache bypass',
+        '[WARN] payments-api: RedisClientTimeout: connection to cache server timed out after 5000ms',
+        '[ERROR] payments-api: Cache misses sending extra traffic directly to the database',
+        '[WARN] payments-api: Database connection usage climbed to 88/100 because of cache bypass',
       ],
     },
   },
   {
     id: 'scenario-redis-timeout',
-    name: 'Scenario: Redis Cluster Node Failover & Cache Saturation',
+    name: 'Cache Server Unreachable Under High Load',
     category: 'system_failures',
-    badge: 'Cache Failure',
-    description: 'A primary Redis shard becomes unresponsive under high throughput, causing severe cache miss cascades.',
-    learningPoint: 'Agent recognizes cross-service cache dependency patterns and suggests automated cluster failover.',
+    badge: 'Cache Issue',
+    description: 'A primary cache server stops responding under heavy load, causing error rates across dependent services.',
+    learningPoint: 'Identifies cache cluster connection failures and recommends restarting the cache service.',
     hasPriorMemory: false,
     initialIncident: {
-      title: 'Cache Cluster: Master Node Unreachable & Socket Pool Timeouts',
+      title: 'Cache server unresponsive and timing out',
       service: 'cache-cluster',
       severity: 'P1',
-      description: 'Redis master shard node-01 is dropping connection requests, causing cache hit rates to drop from 99.2% to 41.5%.',
+      description: 'The main cache server stopped responding to requests, dropping cache hit rate from 99% to 41%.',
       environment: 'production',
       metrics: {
         errorRate: 28.4,
@@ -137,25 +135,25 @@ export const SCENARIOS: SimulationScenario[] = [
         timestamp: new Date().toISOString(),
       },
       logs: [
-        '[FATAL] redis-sentinel: Master node 10.0.4.12:6379 failed ping check for 15000ms',
-        '[ERROR] payments-api: RedisConnectionException: Connection reset by peer',
+        '[FATAL] redis-sentinel: Main cache node failed health check for 15 seconds',
+        '[ERROR] payments-api: Cache connection reset by server',
       ],
     },
   },
   {
     id: 'scenario-memory-leak',
-    name: 'Scenario: Heap Memory Leak in Order Streaming Buffer',
+    name: 'Order Service Running Out of Memory After Update',
     category: 'system_failures',
-    badge: 'Memory Leak',
-    description: 'Order service pods are restarting in a crash loop (OOMKilled) following rollout of v2.7.4.',
-    learningPoint: 'Correlates deployment commit diffs with container cgroup memory metrics and matches historical INC-1205.',
+    badge: 'Memory Issue',
+    description: 'Order service servers keep crashing and restarting right after software update v2.7.4.',
+    learningPoint: 'Links rising memory usage to a recent update and recalls the matching earlier rollback.',
     hasPriorMemory: true,
     priorMemoryId: 'INC-1205',
     initialIncident: {
-      title: 'Order Service: Recurring Pod OOMKilled Restarts',
+      title: 'Order service restarting due to full memory',
       service: 'order-service',
       severity: 'P1',
-      description: 'Order streaming pod memory continuously grows to 96% of container limit until Kubernetes sends SIGKILL.',
+      description: 'Memory usage climbed to 96% of the server limit after update v2.7.4, causing automatic restarts.',
       environment: 'production',
       metrics: {
         errorRate: 14.2,
@@ -170,29 +168,29 @@ export const SCENARIOS: SimulationScenario[] = [
         deployedAt: new Date(Date.now() - 1000 * 60 * 45).toISOString(),
         commitHash: '8b3c9f2',
         author: 'dev@opsmemory.io',
-        description: 'Implement real-time order status webhooks buffer',
+        description: 'Added real-time order update buffer',
         changedFiles: ['src/buffers/orderStream.ts', 'src/listeners/webhook.ts'],
       },
       logs: [
-        '[WARN] order-service: Process heap total: 1984MB / 2048MB (96.8%)',
-        '[CRITICAL] kubelet: Container order-service in pod order-service-7d6f-k9x2 exceeded memory limit, sending SIGKILL (OOMKilled)',
+        '[WARN] order-service: Memory used 1984MB / 2048MB (96.8%)',
+        '[CRITICAL] kubelet: Container order-service exceeded memory limit and was restarted (OOMKilled)',
       ],
     },
   },
   {
     id: 'scenario-auth-cpu',
-    name: 'Scenario: Auth Service Cryptographic CPU Starvation',
+    name: 'Login Service High CPU During Traffic Burst',
     category: 'system_failures',
     badge: 'CPU Spike',
-    description: 'Sudden spike in user authentication requests causes token verification CPU to reach 94%.',
-    learningPoint: 'Recalls historical incident INC-1150 and validates in-memory JWKS caching remediation.',
+    description: 'A surge of user logins drives CPU usage to 94% because security keys are not cached.',
+    learningPoint: 'Matches Past Incident INC-1150 and highlights enabling key caching.',
     hasPriorMemory: true,
     priorMemoryId: 'INC-1150',
     initialIncident: {
-      title: 'Auth Service: High Latency & Event Loop Starvation',
+      title: 'Login service slow with 94% CPU usage',
       service: 'auth-service',
       severity: 'P2',
-      description: 'Token validation latency spiked to 3900ms. CPU usage at 94% due to repeated RSA verification.',
+      description: 'Login verification slowed to 3.9 seconds with CPU at 94% during a login burst.',
       environment: 'production',
       metrics: {
         errorRate: 6.8,
@@ -203,8 +201,8 @@ export const SCENARIOS: SimulationScenario[] = [
         timestamp: new Date().toISOString(),
       },
       logs: [
-        '[WARN] auth-service: Event loop delay > 450ms during JWT signature verification',
-        '[INFO] auth-service: Remote JWKS key fetched over network for every request',
+        '[WARN] auth-service: Slow response (>450ms) verifying security tokens',
+        '[INFO] auth-service: Security keys fetched from network on every login',
       ],
     },
   },
@@ -224,7 +222,7 @@ export class SimulationService {
 
     const incident: Incident = {
       id: incidentId,
-      title: scenario.initialIncident.title || 'Simulated Production Incident',
+      title: scenario.initialIncident.title || 'Sample System Problem',
       service: scenario.initialIncident.service || 'payments-api',
       severity: scenario.initialIncident.severity || 'P1',
       status: 'triggered',
@@ -247,8 +245,8 @@ export class SimulationService {
           id: uuidv4(),
           timestamp: now,
           source: 'system',
-          title: `Alert Triggered: ${scenario.name}`,
-          description: `PagerDuty fired incident alert for service "${scenario.initialIncident.service}". Telemetry and logs ingested.`,
+          title: `Sample Problem Started: ${scenario.name}`,
+          description: `Alert triggered for "${scenario.initialIncident.service}". Health data and logs collected.`,
           status: 'completed',
         },
       ],
@@ -260,7 +258,7 @@ export class SimulationService {
     };
 
     incidentStore.save(incident);
-    console.log(`[Simulator] Launched scenario "${scenario.name}" -> Incident ID: ${incidentId}`);
+    console.log(`[Simulator] Started "${scenario.name}" -> ${incidentId}`);
     return incident;
   }
 }

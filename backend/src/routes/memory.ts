@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { memoryBankService } from '../services/memoryBank.js';
 import { hindsightService } from '../services/hindsight.js';
+import { incidentStore } from '../db/store.js';
 import { config } from '../config.js';
 
 const router = Router();
@@ -10,6 +11,17 @@ router.get('/', (req: Request, res: Response) => {
   const memories = memoryBankService.getAllMemories();
   const status = hindsightService.getConnectionStatus();
   res.json({ memories, status });
+});
+
+// GET Weekly SRE Intelligence Brief powered by Hindsight reflect()
+router.get('/reflect-brief', async (req: Request, res: Response) => {
+  try {
+    const incidents = incidentStore.getAll();
+    const brief = await memoryBankService.generateSreIntelligenceBrief(incidents);
+    res.json({ brief });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // POST recall search

@@ -1,11 +1,12 @@
+import { AddressInfo } from 'net';
+import { createApp } from '../src/app.js';
 import { agentOrchestrator } from '../src/services/agent.js';
 import { incidentStore } from '../src/db/store.js';
 import { memoryBankService } from '../src/services/memoryBank.js';
 import { postMortemService } from '../src/services/postmortem.js';
-import { hindsightService } from '../src/services/hindsight.js';
 
 async function runTests() {
-  console.log('🧪 Starting OpsMemory AI Backend Test Suite...');
+  console.log('🧪 Starting OpsMemory AI Backend & API Integration Test Suite...');
 
   // 1. Natural Language Parsing Test
   console.log('\n--- 1. Testing Natural Language Parser ---');
@@ -22,8 +23,8 @@ async function runTests() {
   if (parsed.metrics?.dbConnectionsPercent !== 98) throw new Error('DB connection extraction failed');
   console.log('✅ Natural Language Parser passed');
 
-  // 2. Incident Creation & Investigation
-  console.log('\n--- 2. Testing Autonomous Investigation Pipeline ---');
+  // 2. Incident Creation & Autonomous Investigation + Memory Trace
+  console.log('\n--- 2. Testing Autonomous Investigation Pipeline & Memory Trace ---');
   const incident = incidentStore.save({
     id: 'INC-TEST-1',
     title: 'Test Surge on Payments API',
@@ -55,19 +56,19 @@ async function runTests() {
     console.log(`[Stream Event] ${step.source.toUpperCase()}: ${step.title}`);
   });
 
-  console.log('Diagnosis candidates count:', investigated.diagnosisCandidates.length);
-  console.log('Top Diagnosis:', investigated.diagnosisCandidates[0]?.rootCause, `(${investigated.diagnosisCandidates[0]?.confidence} confidence)`);
-  console.log('Hindsight memory matches recalled:', investigated.memoryMatches.length);
   if (investigated.memoryMatches.length === 0) throw new Error('Expected Hindsight memory recall matches');
-  console.log('Top Hindsight Memory:', investigated.memoryMatches[0].title, `(${investigated.memoryMatches[0].relevanceScore}% similarity)`);
-  console.log('✅ Autonomous Investigation & Memory Recall passed');
+  if (!investigated.memoryTrace || investigated.memoryTrace.steps.length < 3) {
+    throw new Error('Expected structured memoryTrace steps on investigated incident');
+  }
+  console.log('Top Diagnosis:', investigated.diagnosisCandidates[0]?.rootCause);
+  console.log('Memory Trace Steps:', investigated.memoryTrace.steps.map(s => s.operation).join(' -> '));
+  console.log('✅ Autonomous Investigation & Memory Trace passed');
 
   // 3. Human Approval Gate
   console.log('\n--- 3. Testing Human Approval Gate ---');
   const remediateAction = investigated.recommendedActions.find(a => a.category === 'remediation');
   if (!remediateAction) throw new Error('Expected remediation action');
-  console.log('Testing approval for action:', remediateAction.title);
-  
+
   const executed = await agentOrchestrator.executeAction(investigated.id, remediateAction.id);
   const updatedAction = executed.recommendedActions.find(a => a.id === remediateAction.id);
   if (updatedAction?.approvalStatus !== 'executed') throw new Error('Action execution status mismatch');
@@ -86,28 +87,98 @@ async function runTests() {
       retainedToHindsight: true,
     },
   });
-  console.log('Resolved Incident Status:', resolveRes.incident.status);
-  console.log('Retained Memory ID:', resolveRes.memoryId);
   if (resolveRes.incident.status !== 'resolved') throw new Error('Incident not marked resolved');
+  if (resolveRes.incident.memoryTrace?.retainStatus !== 'experience_retained') {
+    throw new Error('Expected memoryTrace.retainStatus to be experience_retained');
+  }
   console.log('✅ Feedback & Hindsight Retention passed');
 
   // 5. Post-Mortem Generation & Retention
   console.log('\n--- 5. Testing Automated Post-Mortem & Hindsight Retention ---');
   const draftPostMortem = postMortemService.generateDraft(resolveRes.incident);
-  console.log('Generated Draft Post-Mortem:', draftPostMortem.title);
   const postMortemRetain = await postMortemService.retainPostMortem(draftPostMortem);
-  console.log('Post-Mortem Retained in Hindsight:', postMortemRetain.success, 'Memory ID:', postMortemRetain.memoryId);
   if (!postMortemRetain.success) throw new Error('Post-Mortem retention failed');
   console.log('✅ Post-Mortem Generation & Retention passed');
 
   // 6. Memory Explorer Search
   console.log('\n--- 6. Testing Hindsight Memory Search ---');
   const searchResults = await memoryBankService.searchMemories('payments-api database connection pool');
-  console.log(`Found ${searchResults.length} memories in Hindsight memory explorer.`);
   if (searchResults.length === 0) throw new Error('Memory search returned 0 items');
+  console.log(`Found ${searchResults.length} memories in Hindsight memory explorer.`);
   console.log('✅ Hindsight Memory Search passed');
 
-  console.log('\n🎉 ALL 6 BACKEND INTEGRATION TESTS PASSED SUCCESSFULLY!\n');
+  // 7. HTTP Endpoint Tests (Webhook, Stateless vs Hindsight Comparison, Reflect Brief)
+  console.log('\n--- 7. Testing HTTP Endpoints (/webhook, /compare-stateless, /reflect-brief) ---');
+  const app = createApp();
+  const server = app.listen(0);
+
+  try {
+    const port = (server.address() as AddressInfo).port;
+    const baseUrl = `http://127.0.0.1:${port}/api`;
+
+    // 7a. GET /api/memory/reflect-brief
+    const briefRes = await fetch(`${baseUrl}/memory/reflect-brief`);
+    if (briefRes.status !== 200) throw new Error(`/memory/reflect-brief returned ${briefRes.status}`);
+    const briefJson: any = await briefRes.json();
+    if (!briefJson.brief?.topRecurringPattern || !briefJson.brief?.antiPatternWarning || !briefJson.brief?.recommendedPreventiveAction) {
+      throw new Error('Incomplete reflect-brief payload');
+    }
+    console.log('Reflect Brief Pattern:', briefJson.brief.topRecurringPattern);
+    console.log('✅ GET /api/memory/reflect-brief passed');
+
+    // 7b. POST /api/incidents/webhook (trigger Datadog Redis + DB trap payload)
+    const webhookRes = await fetch(`${baseUrl}/incidents/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        alertSource: 'Datadog',
+        service: 'payments-api',
+        severity: 'P1',
+        errorSignature: 'RedisClientTimeout: lock contention on redis-cluster-node-02 (DB pool 89%)',
+        metricsSnapshot: {
+          errorRate: 18.2,
+          latencyMs: 4400,
+          cpuPercent: 85,
+          memoryPercent: 70,
+          dbConnectionsPercent: 89,
+        },
+        recentCommitHash: '4d2a8b0',
+        rawStackTrace: '[WARN] payments-api: RedisClientTimeout timed out after 5000ms',
+      }),
+    });
+    if (webhookRes.status !== 201) throw new Error(`/incidents/webhook returned ${webhookRes.status}`);
+    const webhookJson: any = await webhookRes.json();
+    if (!webhookJson.incidentId || !webhookJson.investigated || !webhookJson.incident?.diagnosisCandidates?.length) {
+      throw new Error('Webhook failed to auto-investigate incident');
+    }
+    console.log('Webhook Created & Investigated:', webhookJson.incidentId, '| Top Cause:', webhookJson.incident.diagnosisCandidates[0].rootCause);
+    console.log('✅ POST /api/incidents/webhook passed');
+
+    // 7c. POST /api/incidents/:id/compare-stateless
+    const compareRes = await fetch(`${baseUrl}/incidents/${webhookJson.incidentId}/compare-stateless`, {
+      method: 'POST',
+    });
+    if (compareRes.status !== 200) throw new Error(`/compare-stateless returned ${compareRes.status}`);
+    const compareJson: any = await compareRes.json();
+    const comp = compareJson.comparison;
+    if (!comp?.statelessDiagnosis || !comp?.hindsightDiagnosis || !comp?.statelessRiskWarning) {
+      throw new Error('Incomplete compare-stateless payload');
+    }
+    if (!comp.statelessRiskWarning.includes('INC-1098')) {
+      throw new Error('Expected statelessRiskWarning to highlight INC-1098 failed fix trap');
+    }
+    if (comp.timeSavedMinutes <= 0) {
+      throw new Error('Expected positive timeSavedMinutes with Hindsight memory');
+    }
+    console.log('Comparison Risk Warning:', comp.statelessRiskWarning.slice(0, 95) + '...');
+    console.log('Time Saved Minutes:', comp.timeSavedMinutes);
+    console.log('✅ POST /api/incidents/:id/compare-stateless passed');
+  } finally {
+    server.close();
+    incidentStore.resetToDefault();
+  }
+
+  console.log('\n🎉 ALL 9 BACKEND & HTTP INTEGRATION TESTS PASSED SUCCESSFULLY!\n');
 }
 
 runTests().catch(err => {

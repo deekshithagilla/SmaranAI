@@ -46,10 +46,10 @@ export class PostMortemService {
     const draft: PostMortem = {
       id: uuidv4(),
       incidentId: incident.id,
-      title: `Post-Mortem: ${incident.title} (${incident.service})`,
-      summary: `On ${new Date(incident.createdAt).toLocaleDateString()}, the ${incident.service} experienced a ${incident.severity} incident resulting in elevated latency (${incident.metrics.latencyMs}ms) and a ${incident.metrics.errorRate}% error rate. The OpsMemory AI agent correlated symptoms, recalled historical incident patterns from Hindsight, and recommended targeted remediation that restored full service stability within ${recoveryMinutes} minutes.`,
+      title: `Summary Report: ${incident.title} (${incident.service})`,
+      summary: `On ${new Date(incident.createdAt).toLocaleDateString()}, the ${incident.service} experienced a ${incident.severity} issue with slow responses (${incident.metrics.latencyMs}ms) and a ${incident.metrics.errorRate}% error rate. OpsMemory reviewed the symptoms, checked similar past incidents, and guided the fix that restored normal service in ${recoveryMinutes} minutes.`,
       timeline,
-      impact: `Affected approximately ${estimatedImpactCount > 0 ? estimatedImpactCount.toLocaleString() : '100+'} ${incident.service} operations over ${recoveryMinutes} minutes. No persistent data corruption detected.`,
+      impact: `Affected roughly ${estimatedImpactCount > 0 ? estimatedImpactCount.toLocaleString() : '100+'} requests to ${incident.service} over ${recoveryMinutes} minutes. No data was lost or corrupted.`,
       symptoms: dynamicSymptoms.length > 0 ? dynamicSymptoms : [`Elevated latency anomaly on ${incident.service}`],
       rootCause: primaryDiagnosis?.rootCause || `Operational anomaly in ${incident.service}`,
       contributingFactors: [
@@ -137,6 +137,21 @@ ${postMortem.actionItems.map(a => `- ${a}`).join('\n')}
 
     if (incident) {
       incident.postMortem = postMortem;
+      if (incident.memoryTrace) {
+        incident.memoryTrace.retainStatus = 'postmortem_retained';
+        incident.memoryTrace.steps = incident.memoryTrace.steps.map(step =>
+          step.operation === 'RETAIN'
+            ? {
+                ...step,
+                title: `Post-Mortem Fact Retained (${retainRes.id.slice(0, 8)})`,
+                detail: `Committed finalized post-mortem & prevention runbook into "${bankId}".`,
+                memoryTypes: ['experience', 'fact', 'opinion'],
+                status: 'completed',
+                timestamp: postMortem.retainedAt!,
+              }
+            : step
+        );
+      }
       incidentStore.save(incident);
     }
 

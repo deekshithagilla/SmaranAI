@@ -1,35 +1,31 @@
-import React, { useState } from 'react';
-import { 
-  ShieldAlert, 
-  ArrowLeft, 
-  Play, 
-  Brain, 
-  CheckCircle2, 
-  Clock, 
-  Activity, 
-  FileText, 
-  GitCommit, 
-  Terminal, 
-  AlertTriangle,
+import React, { useState, useEffect } from 'react';
+import {
+  ArrowLeft,
+  CheckCircle2,
+  Clock,
+  FileText,
   Lock,
-  MessageSquare,
-  Sparkles,
   Loader2,
-  RefreshCw,
-  ExternalLink
+  GitCompare,
+  Search,
 } from 'lucide-react';
-import { 
-  Incident, 
-  RecommendedAction, 
-  EngineerFeedback, 
-  PostMortem 
+import {
+  Incident,
+  RecommendedAction,
+  EngineerFeedback,
+  PostMortem,
+  StatelessComparisonResult,
 } from '../types';
+import { UserProfile } from './LoginPage';
 import { HindsightPanel } from './HindsightPanel';
 import { DiagnosisSection } from './DiagnosisSection';
 import { TimelineStream } from './TimelineStream';
+import { ComparisonCard } from './ComparisonCard';
 import { ActionApprovalModal } from './ActionApprovalModal';
 import { FeedbackModal } from './FeedbackModal';
 import { PostMortemModal } from './PostMortemModal';
+import { WorkflowBanner } from './WorkflowBanner';
+import { SeverityBadge, StatusBadge } from './ui/StatusBadges';
 import { api } from '../api/client';
 
 interface IncidentDetailProps {
@@ -37,6 +33,7 @@ interface IncidentDetailProps {
   onBack: () => void;
   onIncidentUpdated: (updated: Incident) => void;
   onOpenExplorer: () => void;
+  currentUser?: UserProfile | null;
 }
 
 export const IncidentDetail: React.FC<IncidentDetailProps> = ({
@@ -44,24 +41,72 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
   onBack,
   onIncidentUpdated,
   onOpenExplorer,
+  currentUser,
 }) => {
-  const [activeTab, setActiveTab] = useState<'investigation' | 'evidence' | 'timeline' | 'postmortem'>('investigation');
+  const [activeTab, setActiveTab] = useState<'solution' | 'health' | 'history'>('solution');
   const [isInvestigating, setIsInvestigating] = useState(false);
-  const [selectedActionForApproval, setSelectedActionForApproval] = useState<RecommendedAction | null>(null);
-  const [isApprovalModalOpen, setIsApprovalModalOpen] = useState(false);
-  const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
-  const [isPostMortemModalOpen, setIsPostMortemModalOpen] = useState(false);
-  const [currentPostMortem, setCurrentPostMortem] = useState<PostMortem | null>(incident.postMortem || null);
+  const [selectedAction, setSelectedAction] = useState<RecommendedAction | null>(null);
+  const [isApprovalOpen, setIsApprovalOpen] = useState(false);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [currentReport, setCurrentReport] = useState<PostMortem | null>(incident.postMortem || null);
 
-  const handleInvestigate = async () => {
+  const [showComparison, setShowComparison] = useState(false);
+  const [isComparing, setIsComparing] = useState(false);
+  const [comparison, setComparison] = useState<StatelessComparisonResult | null>(null);
+
+  useEffect(() => {
+    setComparison(null);
+    setCurrentReport(incident.postMortem || null);
+
+    const autoCompare =
+      incident.simulationScenarioId === 'scenario-b-db-learned' ||
+      incident.simulationScenarioId === 'scenario-c-failed-fix' ||
+      incident.memoryMatches.some(m => m.isNegativeExample);
+
+    if (autoCompare && incident.diagnosisCandidates.length > 0) {
+      setShowComparison(true);
+      setIsComparing(true);
+      api
+        .compareStateless(incident.id)
+        .then(setComparison)
+        .catch(console.error)
+        .finally(() => setIsComparing(false));
+    } else {
+      setShowComparison(false);
+    }
+  }, [incident.id]);
+
+  const handleFindProblem = async () => {
     setIsInvestigating(true);
     try {
       const updated = await api.investigateIncident(incident.id);
       onIncidentUpdated(updated);
+      if (showComparison) {
+        const comp = await api.compareStateless(updated.id);
+        setComparison(comp);
+      }
     } catch (err) {
       console.error(err);
     } finally {
       setIsInvestigating(false);
+    }
+  };
+
+  const handleToggleCompare = async () => {
+    if (showComparison && comparison) {
+      setShowComparison(false);
+      return;
+    }
+    setShowComparison(true);
+    setIsComparing(true);
+    try {
+      const result = await api.compareStateless(incident.id);
+      setComparison(result);
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setIsComparing(false);
     }
   };
 
@@ -80,399 +125,366 @@ export const IncidentDetail: React.FC<IncidentDetailProps> = ({
     onIncidentUpdated(updated);
   };
 
-  const handleOpenPostMortem = async () => {
+  const handleOpenReport = async () => {
     try {
       const draft = await api.generatePostMortemDraft(incident.id);
-      setCurrentPostMortem(draft);
-      setIsPostMortemModalOpen(true);
+      setCurrentReport(draft);
+      setIsReportOpen(true);
     } catch (err) {
       console.error(err);
     }
   };
 
-  const handleRetainPostMortem = async (postMortem: PostMortem) => {
+  const handleSaveReport = async (postMortem: PostMortem) => {
     await api.retainPostMortem(postMortem);
     const updated = await api.getIncident(incident.id);
     onIncidentUpdated(updated);
-    setCurrentPostMortem(postMortem);
+    setCurrentReport(postMortem);
   };
 
   const isResolved = incident.status === 'resolved';
 
+  const currentWorkflowStep: 1 | 2 | 3 | 4 | 5 | 6 =
+    incident.postMortem?.status === 'retained_to_hindsight' || incident.feedback?.retainedToHindsight
+      ? 6
+      : isResolved
+      ? 5
+      : incident.diagnosisCandidates.length > 0
+      ? 4
+      : incident.memoryMatches.length > 0
+      ? 3
+      : isInvestigating || incident.status === 'investigating'
+      ? 2
+      : 1;
+
   return (
-    <div className="space-y-6 pb-16 max-w-7xl mx-auto">
-      {/* Top Header Card */}
-      <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-6 space-y-4">
-        {/* Navigation & Status Breadcrumbs */}
+    <div className="space-y-6 pb-12">
+      <WorkflowBanner activeStep={currentWorkflowStep} compact />
+
+      {/* Incident Header Card */}
+      <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-center space-x-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
+              type="button"
               onClick={onBack}
-              className="p-1.5 text-slate-500 hover:text-slate-800 hover:bg-slate-100 rounded-md border border-slate-200 transition"
+              className="p-1.5 text-slate-500 hover:text-[#0F1B33] hover:bg-slate-100 rounded-lg border border-slate-200 transition"
+              title="Back to Overview"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="flex items-center space-x-2">
-              <span className={`px-2 py-0.5 rounded text-xs font-bold ${
-                incident.severity === 'P1'
-                  ? 'bg-red-100 text-red-800 border border-red-200'
-                  : 'bg-amber-100 text-amber-800 border border-amber-200'
-              }`}>
-                {incident.severity}
-              </span>
-              <span className="font-mono text-xs font-bold text-slate-500">{incident.id}</span>
-              <span className="text-slate-300">•</span>
-              <span className="font-mono text-xs text-slate-700 font-semibold">{incident.service}</span>
-              <span className="text-slate-300">•</span>
-              <span className="text-xs text-slate-500 capitalize">{incident.environment}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center space-x-2">
-            <span className={`inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold ${
-              isResolved 
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
-                : 'bg-blue-100 text-blue-800 border border-blue-200'
-            }`}>
-              <span className={`w-2 h-2 rounded-full ${isResolved ? 'bg-emerald-500' : 'bg-blue-500'}`} />
-              <span className="capitalize">{incident.status}</span>
+            <SeverityBadge severity={incident.severity} />
+            <StatusBadge status={incident.status} />
+            <span className="text-xs text-slate-500 tabular-nums">{incident.id}</span>
+            <span className="text-slate-300">•</span>
+            <span className="text-xs font-mono px-2 py-0.5 bg-slate-100 text-slate-700 rounded">
+              {incident.service}
             </span>
-
-            {isResolved && incident.recoveryTimeMinutes && (
-              <span className="px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-full text-xs font-semibold text-slate-700 flex items-center space-x-1">
-                <Clock className="w-3.5 h-3.5" />
-                <span>MTTR: {incident.recoveryTimeMinutes}m</span>
+            {incident.alertSource && (
+              <span className="px-2.5 py-0.5 bg-violet-50 text-violet-700 border border-violet-200 rounded-full text-xs font-medium">
+                From {incident.alertSource}
               </span>
             )}
           </div>
+
+          {isResolved && incident.recoveryTimeMinutes && (
+            <span className="text-xs text-teal-800 font-medium bg-teal-50 border border-teal-200 px-2.5 py-1 rounded-full flex items-center gap-1 tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-teal-600" />
+              <span>Fixed in {incident.recoveryTimeMinutes}m</span>
+            </span>
+          )}
         </div>
 
-        {/* Title & Action Toolbar */}
-        <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <h1 className="text-xl font-bold text-slate-900 tracking-tight">{incident.title}</h1>
-            <p className="text-xs text-slate-600 mt-1 max-w-3xl leading-relaxed">
+            <h1 className="text-xl font-bold text-[#0F1B33] tracking-tight">{incident.title}</h1>
+            <p className="text-sm text-slate-600 mt-1 max-w-3xl leading-relaxed">
               {incident.description}
             </p>
           </div>
 
-          {/* Quick Action Buttons */}
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Run Investigation Button */}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             {!isResolved && (
               <button
-                onClick={handleInvestigate}
+                type="button"
+                onClick={handleFindProblem}
                 disabled={isInvestigating}
-                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition flex items-center space-x-1.5 disabled:opacity-50"
+                className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs transition flex items-center gap-1.5 disabled:opacity-50"
               >
                 {isInvestigating ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    <span>Investigating with Hindsight...</span>
+                    <span>Checking...</span>
                   </>
                 ) : (
                   <>
-                    <Brain className="w-3.5 h-3.5" />
-                    <span>{incident.diagnosisCandidates.length > 0 ? 'Re-Investigate' : 'Run AI Investigation'}</span>
+                    <Search className="w-3.5 h-3.5" />
+                    <span>{incident.diagnosisCandidates.length > 0 ? 'Check Again' : 'Find the Problem'}</span>
                   </>
                 )}
               </button>
             )}
 
-            {/* Resolve Incident CTA */}
+            <button
+              type="button"
+              onClick={handleToggleCompare}
+              disabled={isComparing}
+              className={`px-3.5 py-2 rounded-lg text-xs font-semibold border transition flex items-center gap-1.5 ${
+                showComparison
+                  ? 'bg-violet-600 text-white border-violet-600'
+                  : 'bg-violet-50/70 text-violet-700 border-violet-200 hover:bg-violet-100/70'
+              }`}
+            >
+              <GitCompare className="w-3.5 h-3.5" />
+              <span>Compare With vs. Without History</span>
+            </button>
+
             {!isResolved && (
               <button
-                onClick={() => setIsFeedbackModalOpen(true)}
-                className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold shadow-sm transition flex items-center space-x-1.5"
+                type="button"
+                onClick={() => setIsFeedbackOpen(true)}
+                className="px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white rounded-lg text-xs font-semibold shadow-xs transition flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                <span>Resolve & Retain</span>
+                <span>Mark Resolved</span>
               </button>
             )}
 
-            {/* Post-Mortem CTA */}
             <button
-              onClick={handleOpenPostMortem}
-              className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-semibold shadow-2xs transition flex items-center space-x-1.5"
+              type="button"
+              onClick={handleOpenReport}
+              className="px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-lg text-xs font-medium transition flex items-center gap-1.5"
             >
-              <FileText className="w-3.5 h-3.5 text-blue-600" />
-              <span>{incident.postMortem ? 'View Post-Mortem' : 'Draft Post-Mortem'}</span>
+              <FileText className="w-3.5 h-3.5 text-slate-500" />
+              <span>{incident.postMortem ? 'View Summary' : 'Create Summary'}</span>
             </button>
           </div>
         </div>
 
-        {/* Tab Strip */}
-        <div className="flex space-x-6 border-t border-slate-100 pt-3 text-xs font-semibold">
+        {/* Clean Tabs */}
+        <div className="flex gap-6 border-t border-slate-100 pt-3 text-xs font-semibold">
           <button
-            onClick={() => setActiveTab('investigation')}
-            className={`pb-2 border-b-2 flex items-center space-x-1.5 transition ${
-              activeTab === 'investigation'
+            type="button"
+            onClick={() => setActiveTab('solution')}
+            className={`pb-2 border-b-2 transition ${
+              activeTab === 'solution'
                 ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-[#0F1B33]'
             }`}
           >
-            <Brain className="w-4 h-4 text-indigo-600" />
-            <span>AI Investigation & Hindsight Memory</span>
+            Problem &amp; Suggested Fix
           </button>
-
           <button
-            onClick={() => setActiveTab('evidence')}
-            className={`pb-2 border-b-2 flex items-center space-x-1.5 transition ${
-              activeTab === 'evidence'
+            type="button"
+            onClick={() => setActiveTab('health')}
+            className={`pb-2 border-b-2 transition ${
+              activeTab === 'health'
                 ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-[#0F1B33]'
             }`}
           >
-            <Activity className="w-4 h-4" />
-            <span>Telemetry, Logs & Deployment</span>
+            System Health &amp; Logs
           </button>
-
           <button
-            onClick={() => setActiveTab('timeline')}
-            className={`pb-2 border-b-2 flex items-center space-x-1.5 transition ${
-              activeTab === 'timeline'
+            type="button"
+            onClick={() => setActiveTab('history')}
+            className={`pb-2 border-b-2 transition ${
+              activeTab === 'history'
                 ? 'border-blue-600 text-blue-600'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
+                : 'border-transparent text-slate-500 hover:text-[#0F1B33]'
             }`}
           >
-            <Clock className="w-4 h-4" />
-            <span>Audit Trail ({incident.timeline.length})</span>
+            Activity History ({incident.timeline.length})
           </button>
         </div>
       </div>
 
-      {/* Tab 1: AI Investigation & Hindsight Memory */}
-      {activeTab === 'investigation' && (
+      {/* Tab 1 */}
+      {activeTab === 'solution' && (
         <div className="space-y-6">
-          {/* HINDSIGHT MEMORY PANEL (PRIMARY FEATURE 4) */}
+          {showComparison && <ComparisonCard comparison={comparison} isLoading={isComparing} />}
+
           <HindsightPanel
             memories={incident.memoryMatches}
+            memoryTrace={incident.memoryTrace}
             isInvestigating={isInvestigating}
             onOpenExplorer={onOpenExplorer}
           />
 
-          {/* DIAGNOSIS CANDIDATES (FEATURE 5) */}
           <DiagnosisSection
             candidates={incident.diagnosisCandidates}
             isInvestigating={isInvestigating}
           />
 
-          {/* RECOMMENDED ACTIONS & HUMAN APPROVAL (FEATURE 7) */}
-          <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5 space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center space-x-2">
-                <Lock className="w-4 h-4 text-amber-600" />
-                <h2 className="text-sm font-bold text-slate-900 tracking-tight">
-                  Recommended Remediation & Human Approval Gate
-                </h2>
+          {/* Recommended Actions */}
+          <div className="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 bg-amber-50/45 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-8 h-8 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-semibold text-[#0F1B33]">Recommended Actions</h2>
+                  <p className="text-xs text-slate-600">
+                    Changes to your live service require your approval before running
+                  </p>
+                </div>
               </div>
-              <span className="text-[11px] text-slate-500 font-medium">
-                Dangerous actions require human engineer review before execution
-              </span>
             </div>
 
-            {incident.recommendedActions.length === 0 ? (
-              <div className="p-6 text-center text-slate-400 text-xs">
-                No active actions. Click "Run AI Investigation" to generate remediation plan.
-              </div>
-            ) : (
-              <div className="space-y-3">
-                {incident.recommendedActions.map(action => {
-                  const isExecuted = action.approvalStatus === 'executed';
-                  const isRejected = action.approvalStatus === 'rejected';
+            <div className="p-5">
+              {incident.recommendedActions.length === 0 ? (
+                <p className="py-6 text-center text-xs text-slate-400">
+                  Click &ldquo;Find the Problem&rdquo; above to generate suggested steps.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {incident.recommendedActions.map(action => {
+                    const isExecuted = action.approvalStatus === 'executed';
+                    const isRejected = action.approvalStatus === 'rejected';
 
-                  return (
-                    <div
-                      key={action.id}
-                      className={`p-4 rounded-xl border transition flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
-                        isExecuted
-                          ? 'bg-emerald-50/30 border-emerald-200'
-                          : isRejected
-                          ? 'bg-slate-50 border-slate-200 opacity-60'
-                          : 'bg-white border-slate-200 hover:border-slate-300'
-                      }`}
-                    >
-                      <div className="space-y-1">
-                        <div className="flex items-center space-x-2">
-                          <span className={`px-2 py-0.2 rounded text-[10px] font-bold uppercase tracking-wider ${
-                            action.category === 'remediation'
-                              ? 'bg-blue-100 text-blue-800'
-                              : 'bg-slate-100 text-slate-700'
-                          }`}>
-                            {action.category}
-                          </span>
-                          <span className="font-bold text-xs text-slate-900">{action.title}</span>
-                          <span className={`px-1.5 py-0.2 rounded text-[10px] font-bold uppercase ${
-                            action.estimatedRisk === 'High'
-                              ? 'bg-rose-100 text-rose-800'
-                              : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            {action.estimatedRisk} Risk
-                          </span>
-                        </div>
-                        <p className="text-xs text-slate-600 leading-relaxed max-w-3xl">
-                          {action.description}
-                        </p>
-
-                        {/* If executed, show terminal output snippet */}
-                        {isExecuted && action.executionResult && (
-                          <div className="mt-2 p-2 bg-slate-900 text-emerald-400 font-mono text-[11px] rounded border border-slate-800 whitespace-pre-wrap">
-                            {action.executionResult.output}
+                    return (
+                      <div
+                        key={action.id}
+                        className={`p-4 rounded-xl border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 text-xs ${
+                          isExecuted
+                            ? 'bg-teal-50/40 border-teal-200'
+                            : isRejected
+                            ? 'bg-slate-50 border-slate-200 opacity-60'
+                            : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-semibold text-[#0F1B33] text-sm">{action.title}</span>
+                            <span className="px-2 py-0.5 rounded-full text-[11px] bg-amber-50 text-amber-800 border border-amber-200 font-medium">
+                              {action.estimatedRisk} risk
+                            </span>
                           </div>
-                        )}
-                      </div>
+                          <p className="text-slate-600 leading-relaxed max-w-3xl">{action.description}</p>
 
-                      {/* Approval CTA */}
-                      <div className="shrink-0 flex items-center space-x-2">
-                        {isExecuted ? (
-                          <span className="px-3 py-1 bg-emerald-100 text-emerald-800 font-bold rounded-lg text-xs flex items-center space-x-1">
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>Executed</span>
-                          </span>
-                        ) : isRejected ? (
-                          <span className="px-3 py-1 bg-slate-200 text-slate-700 font-bold rounded-lg text-xs">
-                            Rejected
-                          </span>
-                        ) : (
-                          <button
-                            onClick={() => {
-                              setSelectedActionForApproval(action);
-                              setIsApprovalModalOpen(true);
-                            }}
-                            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-bold shadow-sm transition flex items-center space-x-1.5"
-                          >
-                            <Lock className="w-3.5 h-3.5" />
-                            <span>Review & Authorize</span>
-                          </button>
-                        )}
+                          {isExecuted && action.executionResult && (
+                            <div className="mt-2 p-2.5 bg-white border border-teal-200 rounded-lg text-teal-900 whitespace-pre-wrap">
+                              {action.executionResult.output}
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="shrink-0">
+                          {isExecuted ? (
+                            <span className="px-3 py-1.5 bg-teal-100 text-teal-900 font-semibold rounded-lg inline-flex items-center gap-1">
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Done</span>
+                            </span>
+                          ) : isRejected ? (
+                            <span className="px-3 py-1.5 bg-slate-200 text-slate-700 font-medium rounded-lg">
+                              Skipped
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedAction(action);
+                                setIsApprovalOpen(true);
+                              }}
+                              className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg font-semibold transition inline-flex items-center gap-1.5"
+                            >
+                              <Lock className="w-3.5 h-3.5" />
+                              <span>Review &amp; Approve</span>
+                            </button>
+                          )}
+                        </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
 
-          {/* REAL-TIME INVESTIGATION STREAM (FEATURE 6) */}
-          <TimelineStream
-            timeline={incident.timeline}
-            isInvestigating={isInvestigating}
-          />
+          <TimelineStream timeline={incident.timeline} isInvestigating={isInvestigating} />
         </div>
       )}
 
-      {/* Tab 2: Evidence, Logs & Metrics */}
-      {activeTab === 'evidence' && (
-        <div className="space-y-6">
-          {/* Telemetry Snapshot Cards */}
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-[11px] font-semibold text-slate-500 block">Response Latency</span>
-              <p className="text-xl font-bold text-slate-900 mt-1">{incident.metrics.latencyMs} ms</p>
-              <span className="text-[10px] text-red-600 font-medium">+4200ms vs normal</span>
+      {/* Tab 2 */}
+      {activeTab === 'health' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3 text-xs">
+            <div className="bg-white p-4 rounded-xl border border-slate-200 border-t-2 border-t-blue-600">
+              <span className="text-slate-500 block">Response Time</span>
+              <p className="text-lg font-bold text-[#0F1B33] mt-1 tabular-nums">{incident.metrics.latencyMs} ms</p>
             </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-[11px] font-semibold text-slate-500 block">5xx Error Rate</span>
-              <p className="text-xl font-bold text-red-600 mt-1">{incident.metrics.errorRate} %</p>
-              <span className="text-[10px] text-red-600 font-medium">Critical SLA breach</span>
+            <div className="bg-white p-4 rounded-xl border border-slate-200 border-t-2 border-t-rose-500">
+              <span className="text-slate-500 block">Failed Requests</span>
+              <p className="text-lg font-bold text-rose-600 mt-1 tabular-nums">{incident.metrics.errorRate}%</p>
             </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-[11px] font-semibold text-slate-500 block">DB Connection Pool</span>
-              <p className="text-xl font-bold text-slate-900 mt-1">{incident.metrics.dbConnectionsPercent} %</p>
-              <span className="text-[10px] text-amber-600 font-medium">Saturation threshold 80%</span>
+            <div className="bg-white p-4 rounded-xl border border-slate-200 border-t-2 border-t-amber-500">
+              <span className="text-slate-500 block">Database Pool Used</span>
+              <p className="text-lg font-bold text-[#0F1B33] mt-1 tabular-nums">{incident.metrics.dbConnectionsPercent}%</p>
             </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-[11px] font-semibold text-slate-500 block">Container CPU</span>
-              <p className="text-xl font-bold text-slate-900 mt-1">{incident.metrics.cpuPercent} %</p>
-              <span className="text-[10px] text-slate-500">Normal operating load</span>
+            <div className="bg-white p-4 rounded-xl border border-slate-200 border-t-2 border-t-violet-500">
+              <span className="text-slate-500 block">CPU Load</span>
+              <p className="text-lg font-bold text-[#0F1B33] mt-1 tabular-nums">{incident.metrics.cpuPercent}%</p>
             </div>
-
-            <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-sm">
-              <span className="text-[11px] font-semibold text-slate-500 block">Container Memory</span>
-              <p className="text-xl font-bold text-slate-900 mt-1">{incident.metrics.memoryPercent} %</p>
-              <span className="text-[10px] text-slate-500">Stable allocation</span>
+            <div className="bg-white p-4 rounded-xl border border-slate-200 border-t-2 border-t-teal-500">
+              <span className="text-slate-500 block">Memory Used</span>
+              <p className="text-lg font-bold text-[#0F1B33] mt-1 tabular-nums">{incident.metrics.memoryPercent}%</p>
             </div>
           </div>
 
-          {/* Deployment Correlation */}
           {incident.deployment && (
-            <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-              <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-                <GitCommit className="w-4 h-4 text-blue-600" />
-                <span>Correlated Deployment: {incident.deployment.version}</span>
-              </div>
-              <p className="text-xs text-slate-600">{incident.deployment.description}</p>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-slate-500 pt-2 border-t border-slate-100">
-                <span>Commit: <strong className="text-slate-800">{incident.deployment.commitHash}</strong></span>
-                <span>•</span>
-                <span>Author: <strong className="text-slate-800">{incident.deployment.author}</strong></span>
-                <span>•</span>
-                <span>Files: {incident.deployment.changedFiles.join(', ')}</span>
-              </div>
+            <div className="bg-white p-5 rounded-xl border border-slate-200 text-xs space-y-1.5">
+              <h3 className="font-semibold text-[#0F1B33]">Recent Update: {incident.deployment.version}</h3>
+              <p className="text-slate-600">{incident.deployment.description}</p>
+              <p className="text-slate-500 font-mono">
+                Changed files: {incident.deployment.changedFiles.join(', ') || 'None listed'}
+              </p>
             </div>
           )}
 
-          {/* Application Logs */}
-          <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center space-x-2 text-slate-900 font-bold text-sm">
-                <Terminal className="w-4 h-4 text-slate-700" />
-                <span>Ingested Application Logs</span>
-              </div>
-              <span className="text-xs font-mono text-slate-500">{incident.logs.length} lines</span>
+          <div className="bg-white p-5 rounded-xl border border-slate-200 space-y-3">
+            <div className="flex items-center justify-between text-xs">
+              <h3 className="font-semibold text-[#0F1B33]">Recorded Error Messages</h3>
+              <span className="text-slate-500 tabular-nums">{incident.logs.length} lines</span>
             </div>
-
-            <div className="p-4 bg-slate-900 text-slate-100 rounded-xl font-mono text-xs overflow-x-auto space-y-1.5 border border-slate-800 max-h-96">
-              {incident.logs.map((log, idx) => {
-                const isError = log.includes('ERROR') || log.includes('FATAL');
-                const isWarn = log.includes('WARN');
-
-                return (
-                  <div key={idx} className={isError ? 'text-red-400 font-semibold' : isWarn ? 'text-amber-300' : 'text-slate-300'}>
-                    {log}
-                  </div>
-                );
-              })}
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-lg font-mono text-xs space-y-1.5 overflow-x-auto max-h-80 text-slate-800">
+              {incident.logs.map((line, i) => (
+                <div key={i}>{line}</div>
+              ))}
             </div>
           </div>
         </div>
       )}
 
-      {/* Tab 3: Complete Audit Trail */}
-      {activeTab === 'timeline' && (
-        <TimelineStream
-          timeline={incident.timeline}
-          isInvestigating={isInvestigating}
-        />
+      {/* Tab 3 */}
+      {activeTab === 'history' && (
+        <TimelineStream timeline={incident.timeline} isInvestigating={isInvestigating} />
       )}
 
-      {/* Modals */}
       <ActionApprovalModal
-        action={selectedActionForApproval}
-        isOpen={isApprovalModalOpen}
+        action={selectedAction}
+        isOpen={isApprovalOpen}
         onClose={() => {
-          setIsApprovalModalOpen(false);
-          setSelectedActionForApproval(null);
+          setIsApprovalOpen(false);
+          setSelectedAction(null);
         }}
         onApprove={handleApproveAction}
         onReject={handleRejectAction}
       />
 
       <FeedbackModal
-        isOpen={isFeedbackModalOpen}
-        onClose={() => setIsFeedbackModalOpen(false)}
+        isOpen={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
         onSubmit={handleResolve}
         incidentTitle={incident.title}
+        defaultEngineerName={currentUser?.name}
       />
 
       <PostMortemModal
-        postMortem={currentPostMortem}
-        isOpen={isPostMortemModalOpen}
-        onClose={() => setIsPostMortemModalOpen(false)}
-        onRetain={handleRetainPostMortem}
+        postMortem={currentReport}
+        isOpen={isReportOpen}
+        onClose={() => setIsReportOpen(false)}
+        onRetain={handleSaveReport}
       />
     </div>
   );

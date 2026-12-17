@@ -118,6 +118,15 @@ export interface PostMortem {
   retainedAt?: string;
 }
 
+export interface MemoryTraceStep {
+  operation: 'RECALL' | 'FILTER' | 'REFLECT' | 'RETAIN';
+  title: string;
+  detail: string;
+  memoryTypes: MemoryType[];
+  status: 'completed' | 'warning' | 'pending';
+  timestamp: string;
+}
+
 export interface Incident {
   id: string;
   title: string;
@@ -135,12 +144,22 @@ export interface Incident {
   logs: string[];
   timeline: TimelineEvent[];
   memoryMatches: RecalledMemoryMatch[];
+  memoryTrace?: {
+    recallQuery: string;
+    bankId: string;
+    memoriesRetrieved: number;
+    negativeMemoriesFlagged: number;
+    retainStatus: 'pending' | 'experience_retained' | 'postmortem_retained';
+    memoryTypesPresent: MemoryType[];
+    steps: MemoryTraceStep[];
+  };
   diagnosisCandidates: DiagnosisCandidate[];
   recommendedActions: RecommendedAction[];
   feedback?: EngineerFeedback;
   postMortem?: PostMortem;
   isSimulated?: boolean;
   simulationScenarioId?: string;
+  alertSource?: string;
 }
 
 export interface HindsightRetainPayload {
@@ -161,4 +180,44 @@ export interface DashboardStats {
   successfulResolutionsCount: number;
   failedResolutionsCount: number;
   learningAccelerationPercent: number; // e.g. 58% faster when memory matched
+}
+
+export interface SreIntelligenceBrief {
+  bankId: string;
+  source: 'hindsight_reflect_live' | 'hindsight_reflect_mirror';
+  generatedAt: string;
+  analyzedMemoriesCount: number;
+  topRecurringPattern: string;
+  antiPatternWarning: string;
+  mttrTrendSummary: string;
+  recommendedPreventiveAction: string;
+  rawReflection?: string;
+}
+
+export interface StatelessComparisonResult {
+  incidentId: string;
+  statelessDiagnosis: string;
+  statelessSuggestedFix: string;
+  statelessRiskWarning: string;
+  statelessEstimatedMttrMinutes: number;
+  hindsightDiagnosis: string;
+  hindsightSuggestedFix: string;
+  hindsightConfidenceLabel: string;
+  recalledMemoryIds: string[];
+  recalledMemoriesSummary: string;
+  hindsightEstimatedMttrMinutes: number;
+  timeSavedMinutes: number;
+}
+
+export interface WebhookAlertPayload {
+  alertSource: string;
+  service: string;
+  severity: Severity;
+  title?: string;
+  description?: string;
+  errorSignature: string;
+  metricsSnapshot?: Partial<MetricSnapshot>;
+  recentCommitHash?: string;
+  deploymentVersion?: string;
+  rawStackTrace?: string;
 }

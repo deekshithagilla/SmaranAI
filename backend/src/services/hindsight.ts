@@ -35,8 +35,12 @@ export class HindsightService {
     this.checkLiveConnection();
   }
 
+  private isCloudTarget(): boolean {
+    return config.hindsightUrl.includes('hindsight.vectorize.io') || Boolean(config.hindsightApiKey);
+  }
+
   /**
-   * Check whether live Hindsight server is reachable at config.hindsightUrl
+   * Check whether live Hindsight Cloud or local server is reachable at config.hindsightUrl
    */
   public async checkLiveConnection(): Promise<boolean> {
     const now = Date.now();
@@ -47,15 +51,26 @@ export class HindsightService {
 
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2000);
-      const res = await fetch(`${config.hindsightUrl}/health`, {
+      const timeoutId = setTimeout(() => controller.abort(), 2500);
+      const headers: Record<string, string> = {};
+      if (config.hindsightApiKey) {
+        headers.Authorization = `Bearer ${config.hindsightApiKey}`;
+      }
+
+      const healthRes = await fetch(`${config.hindsightUrl}/health`, {
+        headers,
         signal: controller.signal,
       }).catch(() => null);
       clearTimeout(timeoutId);
 
-      if (res && (res.status === 200 || res.status === 404)) {
+      if (healthRes && (healthRes.status === 200 || healthRes.status === 404)) {
+        // For Hindsight Cloud, require API key if targeting vectorize.io
+        if (config.hindsightUrl.includes('hindsight.vectorize.io') && !config.hindsightApiKey) {
+          this.isConnectedToLiveServer = false;
+          return false;
+        }
         this.isConnectedToLiveServer = true;
-        console.log(`[Hindsight] Connected to official Hindsight daemon at ${config.hindsightUrl}`);
+        console.log(`[Hindsight] Connected to official Hindsight ${this.isCloudTarget() ? 'Cloud' : 'Server'} at ${config.hindsightUrl}`);
         return true;
       }
     } catch {
@@ -68,8 +83,15 @@ export class HindsightService {
 
   public getConnectionStatus() {
     const memoriesInBank = this.localMemoryStore.get(config.hindsightBankId)?.length || 0;
+    const isCloud = this.isCloudTarget();
     return {
       status: this.isConnectedToLiveServer ? 'connected_live' : 'active_mirror',
+      modeLabel: this.isConnectedToLiveServer
+        ? isCloud
+          ? 'Live Hindsight Cloud'
+          : 'Live Hindsight Server'
+        : 'Local Active Mirror',
+      isCloud,
       bankId: config.hindsightBankId,
       url: config.hindsightUrl,
       isLiveDaemon: this.isConnectedToLiveServer,
@@ -179,7 +201,6 @@ export class HindsightService {
           types: options?.types,
         });
 
-        // If live returned items, correlate them
         if (response && Array.isArray(response.results) && response.results.length > 0) {
           console.log(`[Hindsight API] Recalled ${response.results.length} memories from official server.`);
         }
@@ -244,8 +265,9 @@ export class HindsightService {
       context?: string;
       tags?: string[];
     }
-  ): Promise<{ answer: string; basedOnMemories: StoredMemoryRecord[] }> {
+  ): Promise<{ answer: string; basedOnMemories: StoredMemoryRecord[]; isLive: boolean }> {
     const isLive = await this.checkLiveConnection();
+    const bankList = this.localMemoryStore.get(bankId) || [];
 
     if (isLive) {
       try {
@@ -256,10 +278,12 @@ export class HindsightService {
           includeFacts: true,
         });
 
-        if (reflectRes && reflectRes.answer) {
+        const answer = reflectRes?.answer || reflectRes?.text || reflectRes?.response;
+        if (answer && typeof answer === 'string') {
           return {
-            answer: reflectRes.answer,
-            basedOnMemories: [],
+            answer,
+            basedOnMemories: bankList.slice(0, 5),
+            isLive: true,
           };
         }
       } catch (err: any) {
@@ -267,12 +291,16 @@ export class HindsightService {
       }
     }
 
-    // Agentic reflection synthesis
-    const memories = await this.recall(bankId, query, { tags: options?.tags, limit: 3 });
-    const successMemories = memories.filter(m => m.outcome === 'success');
-    const failedMemories = memories.filter(m => m.outcome === 'failed');
+    // Agentic reflection synthesis over local mirrored bank
+    const memories = query.trim().length > 120
+      ? bankList.slice(0, 8)
+      : await this.recall(bankId, query, { tags: options?.tags, limit: 6 });
 
-    let answer = `Analysis based on ${memories.length} historical experiences in bank "${bankId}":\n`;
+    const effectiveMemories = memories.length > 0 ? memories : bankList.slice(0, 6);
+    const successMemories = effectiveMemories.filter(m => m.outcome === 'success');
+    const failedMemories = effectiveMemories.filter(m => m.outcome === 'failed');
+
+    let answer = `Analysis based on ${effectiveMemories.length} historical experiences in bank "${bankId}":\n`;
     if (successMemories.length > 0) {
       answer += `- Proven successful remediation: ${successMemories[0].resolution} (Incident ${successMemories[0].incidentId || 'Historical'})\n`;
     }
@@ -282,7 +310,8 @@ export class HindsightService {
 
     return {
       answer,
-      basedOnMemories: memories,
+      basedOnMemories: effectiveMemories,
+      isLive: false,
     };
   }
 
@@ -301,7 +330,6 @@ export class HindsightService {
       this.localMemoryStore.set(bankId, []);
     }
     const current = this.localMemoryStore.get(bankId)!;
-    // Add only if not already present
     for (const r of records) {
       if (!current.some(c => c.id === r.id || c.incidentId === r.incidentId)) {
         current.push(r);

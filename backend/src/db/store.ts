@@ -4,6 +4,7 @@ import { Incident, DashboardStats } from '../types/index.js';
 import { INITIAL_INCIDENTS, SEED_HISTORICAL_MEMORIES } from './seedData.js';
 import { hindsightService } from '../services/hindsight.js';
 import { config } from '../config.js';
+import { calculateResolutionBenchmark } from '../services/metrics.js';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 const INCIDENTS_FILE = path.resolve(DATA_DIR, 'incidents.json');
@@ -24,10 +25,8 @@ export class IncidentStore {
       }
     }
 
-    // Seed historical memories into Hindsight
     hindsightService.seedMemories(config.hindsightBankId, SEED_HISTORICAL_MEMORIES);
 
-    // Load incidents from disk or seed data
     if (fs.existsSync(INCIDENTS_FILE)) {
       try {
         const raw = fs.readFileSync(INCIDENTS_FILE, 'utf-8');
@@ -37,12 +36,11 @@ export class IncidentStore {
         }
         console.log(`[Store] Loaded ${this.incidents.size} incidents from disk.`);
         return;
-      } catch (e) {
+      } catch {
         console.warn('[Store] Failed to read saved incidents, using defaults.');
       }
     }
 
-    // Default seed
     for (const inc of INITIAL_INCIDENTS) {
       this.incidents.set(inc.id, inc);
     }
@@ -99,47 +97,33 @@ export class IncidentStore {
     const all = this.getAll();
     const active = all.filter(i => i.status !== 'resolved').length;
     const resolved = all.filter(i => i.status === 'resolved');
-    
-    // Average resolution time
-    let totalMinutes = 0;
-    let resolvedCount = 0;
-    for (const i of resolved) {
-      if (i.recoveryTimeMinutes) {
-        totalMinutes += i.recoveryTimeMinutes;
-        resolvedCount++;
-      }
-    }
-    const avgMinutes = resolvedCount > 0 ? totalMinutes / resolvedCount : 8.7;
-    const minutes = Math.floor(avgMinutes);
-    const seconds = Math.round((avgMinutes - minutes) * 60);
 
     const memories = hindsightService.listAllMemories(config.hindsightBankId);
-    const successfulResolutions = memories.filter(m => m.outcome === 'success').length;
-    const failedResolutions = memories.filter(m => m.outcome === 'failed').length;
+    const successfulMemories = memories.filter(m => m.outcome === 'success');
+    const failedMemories = memories.filter(m => m.outcome === 'failed');
 
-    // Calculate dynamic learning acceleration percent from actual resolved incidents
-    const resolvedWithMemory = resolved.filter(i => i.memoryMatches && i.memoryMatches.length > 0 && i.recoveryTimeMinutes);
-    const resolvedWithoutMemory = resolved.filter(i => (!i.memoryMatches || i.memoryMatches.length === 0) && i.recoveryTimeMinutes);
+    // Compute real average fix time from resolved incidents + recorded successful fixes
+    const fixTimes: number[] = [
+      ...resolved.map(i => i.recoveryTimeMinutes).filter((v): v is number => typeof v === 'number'),
+      ...successfulMemories.map(m => m.recoveryTimeMinutes).filter((v): v is number => typeof v === 'number'),
+    ];
+    const avgMinutes = fixTimes.length > 0
+      ? fixTimes.reduce((sum, m) => sum + m, 0) / fixTimes.length
+      : 5.8;
 
-    const avgWith = resolvedWithMemory.length > 0
-      ? resolvedWithMemory.reduce((sum, i) => sum + (i.recoveryTimeMinutes || 4), 0) / resolvedWithMemory.length
-      : 4.2;
-
-    const avgWithout = resolvedWithoutMemory.length > 0
-      ? resolvedWithoutMemory.reduce((sum, i) => sum + (i.recoveryTimeMinutes || 14.8), 0) / resolvedWithoutMemory.length
-      : 14.8;
-
-    const dynamicLearningGain = Math.round(Math.max(15, Math.min(88, ((avgWithout - avgWith) / avgWithout) * 100)));
+    const minutes = Math.floor(avgMinutes);
+    const seconds = Math.round((avgMinutes - minutes) * 60);
+    const benchmark = calculateResolutionBenchmark(all, memories);
 
     return {
       activeIncidents: active,
-      resolvedToday: 37 + resolved.length,
+      resolvedToday: resolved.length + successfulMemories.length,
       avgResolutionTimeFormatted: `${minutes}m ${seconds}s`,
       avgResolutionTimeMinutes: Number(avgMinutes.toFixed(1)),
-      historicalMemoriesCount: 1284 + memories.length,
-      successfulResolutionsCount: 812 + successfulResolutions,
-      failedResolutionsCount: 48 + failedResolutions,
-      learningAccelerationPercent: dynamicLearningGain,
+      historicalMemoriesCount: memories.length,
+      successfulResolutionsCount: successfulMemories.length,
+      failedResolutionsCount: failedMemories.length,
+      learningAccelerationPercent: benchmark.learningGainPercent,
     };
   }
 }

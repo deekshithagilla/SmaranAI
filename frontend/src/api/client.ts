@@ -4,7 +4,10 @@ import {
   EngineerFeedback, 
   PostMortem, 
   StoredMemoryRecord, 
-  SimulationScenario 
+  SimulationScenario,
+  SreIntelligenceBrief,
+  StatelessComparisonResult,
+  WebhookAlertPayload,
 } from '../types';
 
 const envApiUrl = typeof import.meta !== 'undefined' && (import.meta as any).env ? (import.meta as any).env.VITE_API_URL : undefined;
@@ -42,6 +45,17 @@ export const api = {
     return data.incident;
   },
 
+  async ingestWebhook(payload: WebhookAlertPayload): Promise<{ incidentId: string; incident: Incident; alertSource: string }> {
+    const res = await fetch(`${BASE_URL}/incidents/webhook`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to ingest monitoring webhook');
+    return data;
+  },
+
   async parseNaturalLanguage(text: string): Promise<Partial<Incident>> {
     const res = await fetch(`${BASE_URL}/incidents/parse-nl`, {
       method: 'POST',
@@ -60,6 +74,15 @@ export const api = {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Failed to investigate incident');
     return data.incident;
+  },
+
+  async compareStateless(incidentId: string): Promise<StatelessComparisonResult> {
+    const res = await fetch(`${BASE_URL}/incidents/${incidentId}/compare-stateless`, {
+      method: 'POST',
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to compare stateless vs Hindsight');
+    return data.comparison;
   },
 
   async approveAction(incidentId: string, actionId: string): Promise<Incident> {
@@ -122,6 +145,13 @@ export const api = {
     const res = await fetch(`${BASE_URL}/memory`);
     const data = await res.json();
     return data;
+  },
+
+  async getReflectBrief(): Promise<SreIntelligenceBrief> {
+    const res = await fetch(`${BASE_URL}/memory/reflect-brief`);
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load Hindsight reflection brief');
+    return data.brief;
   },
 
   async recallMemories(query: string, filters?: { service?: string; outcome?: string }): Promise<StoredMemoryRecord[]> {

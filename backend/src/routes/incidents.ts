@@ -1,11 +1,33 @@
 import { Router, Request, Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
+import { z } from 'zod';
 import { incidentStore } from '../db/store.js';
 import { agentOrchestrator } from '../services/agent.js';
 import { postMortemService } from '../services/postmortem.js';
 import { Incident } from '../types/index.js';
 
 const router = Router();
+
+const webhookSchema = z.object({
+  alertSource: z.string().min(1).default('Datadog'),
+  service: z.string().min(1),
+  severity: z.enum(['P1', 'P2', 'P3', 'P4']).default('P1'),
+  title: z.string().optional(),
+  description: z.string().optional(),
+  errorSignature: z.string().min(1),
+  metricsSnapshot: z
+    .object({
+      errorRate: z.number().optional(),
+      latencyMs: z.number().optional(),
+      cpuPercent: z.number().optional(),
+      memoryPercent: z.number().optional(),
+      dbConnectionsPercent: z.number().optional(),
+    })
+    .optional(),
+  recentCommitHash: z.string().optional(),
+  deploymentVersion: z.string().optional(),
+  rawStackTrace: z.string().optional(),
+});
 
 // GET all incidents
 router.get('/', (req: Request, res: Response) => {
@@ -38,6 +60,41 @@ router.post('/parse-nl', async (req: Request, res: Response) => {
   try {
     const parsed = await agentOrchestrator.parseFreeFormIncident(text);
     res.json({ parsed });
+  } catch (err: any) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST autonomous monitoring webhook ingestion (Datadog / PagerDuty / Prometheus / GitHub Actions)
+router.post('/webhook', async (req: Request, res: Response) => {
+  const validation = webhookSchema.safeParse(req.body);
+  if (!validation.success) {
+    return res.status(400).json({
+      error: 'Invalid webhook alert payload',
+      details: validation.error.flatten(),
+    });
+  }
+
+  try {
+        const d = validation.data;
+    const investigated = await agentOrchestrator.ingestWebhookAlert({
+      alertSource: d.alertSource || 'Datadog',
+      service: d.service || 'api-gateway',
+      severity: d.severity || 'P1',
+      errorSignature: d.errorSignature || 'Unknown alert signature',
+      title: d.title,
+      description: d.description,
+      metricsSnapshot: d.metricsSnapshot,
+      recentCommitHash: d.recentCommitHash,
+      deploymentVersion: d.deploymentVersion,
+      rawStackTrace: d.rawStackTrace,
+    });
+    res.status(201).json({
+      incidentId: investigated.id,
+      incident: investigated,
+      alertSource: validation.data.alertSource,
+      investigated: true,
+    });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
   }
@@ -95,6 +152,17 @@ router.post('/:id/investigate', async (req: Request, res: Response) => {
     res.json({ incident: updated });
   } catch (err: any) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// POST compare Stateless LLM vs OpsMemory (Hindsight) side-by-side
+router.post('/:id/compare-stateless', async (req: Request, res: Response) => {
+  try {
+    const comparison = await agentOrchestrator.compareStatelessVsHindsight(req.params.id);
+    res.json({ comparison });
+  } catch (err: any) {
+    const statusCode = err.message?.includes('not found') ? 404 : 500;
+    res.status(statusCode).json({ error: err.message });
   }
 });
 

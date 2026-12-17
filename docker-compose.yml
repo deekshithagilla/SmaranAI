@@ -4,7 +4,7 @@ services:
   # Official Hindsight Memory Server
   hindsight:
     image: ghcr.io/vectorize-io/hindsight:latest
-    container_name: opsmemory-hindsight
+    container_name: smaranai-hindsight
     ports:
       - "8888:8888" # API Server
       - "9999:9999" # Control Plane Web UI
@@ -14,29 +14,29 @@ services:
       - PORT=8888
     restart: unless-stopped
 
-  # OpsMemory Backend Server
+  # SmaranAI Backend Server
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
-    container_name: opsmemory-backend
+    container_name: smaranai-backend
     ports:
       - "3001:3001"
     environment:
       - PORT=3001
       - HINDSIGHT_URL=http://hindsight:8888
-      - HINDSIGHT_BANK_ID=opsmemory-production
+      - HINDSIGHT_BANK_ID=smaranai-production
       - NODE_ENV=production
     depends_on:
       - hindsight
     restart: unless-stopped
 
-  # OpsMemory Frontend Application
+  # SmaranAI Frontend Application
   frontend:
     build:
       context: ./frontend
       dockerfile: Dockerfile
-    container_name: opsmemory-frontend
+    container_name: smaranai-frontend
     ports:
       - "5173:80"
     depends_on:

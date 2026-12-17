@@ -1,7 +1,7 @@
 services:
-  # OpsMemory AI Unified Full-Stack Production Service
+  # SmaranAI Unified Full-Stack Production Service
   - type: web
-    name: opsmemory-ai
+    name: smaran-ai
     runtime: node
     plan: free
     region: oregon
@@ -15,6 +15,6 @@ services:
       - key: PORT
         value: 10000
       - key: HINDSIGHT_BANK_ID
-        value: opsmemory-production
+        value: smaranai-production
       - key: HINDSIGHT_URL
         value: http://localhost:8888

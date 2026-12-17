@@ -4,7 +4,7 @@ import { StoredMemoryRecord } from '../services/hindsight.js';
 export const SEED_HISTORICAL_MEMORIES: StoredMemoryRecord[] = [
   {
     id: 'mem-1042-success',
-    bankId: 'opsmemory-production',
+    bankId: 'smaranai-production',
     incidentId: 'INC-1042',
     type: 'experience',
     service: 'payments-api',
@@ -32,7 +32,7 @@ Engineer Feedback: "Increasing pool to 150 immediately cleared the 504 gateway t
   },
   {
     id: 'mem-1098-failed',
-    bankId: 'opsmemory-production',
+    bankId: 'smaranai-production',
     incidentId: 'INC-1098',
     type: 'experience',
     service: 'payments-api',
@@ -59,7 +59,7 @@ Engineer Feedback: "Increasing DB connection pool did NOT fix the issue and exac
   },
   {
     id: 'mem-1150-auth',
-    bankId: 'opsmemory-production',
+    bankId: 'smaranai-production',
     incidentId: 'INC-1150',
     type: 'experience',
     service: 'auth-service',
@@ -86,7 +86,7 @@ Engineer Feedback: "Auth latency dropped from 3400ms to 42ms after JWKS cache wa
   },
   {
     id: 'mem-1205-memoryleak',
-    bankId: 'opsmemory-production',
+    bankId: 'smaranai-production',
     incidentId: 'INC-1205',
     type: 'experience',
     service: 'order-service',
@@ -136,7 +136,7 @@ export const INITIAL_INCIDENTS: Incident[] = [
       version: 'v2.8.2',
       deployedAt: new Date(Date.now() - 1000 * 60 * 35).toISOString(),
       commitHash: '7f9c2a1',
-      author: 'alex.dev@opsmemory.io',
+      author: 'alex.dev@smaranai.io',
       description: 'Add support for merchant batch processing and invoice webhook hooks',
       changedFiles: ['src/services/batchProcessor.ts', 'src/db/connection.ts', 'config/production.json'],
     },
@@ -159,7 +159,7 @@ export const INITIAL_INCIDENTS: Incident[] = [
         id: 't-2',
         timestamp: new Date(Date.now() - 1000 * 60 * 16).toISOString(),
         source: 'agent',
-        title: 'OpsMemory AI Ingested Incident',
+        title: 'SmaranAI Ingested Incident',
         description: 'Auto-correlated metrics: DB connection saturation at 97%, latency at 5240ms',
         status: 'completed',
       },

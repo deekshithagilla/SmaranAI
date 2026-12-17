@@ -6,7 +6,7 @@ import { memoryBankService } from '../src/services/memoryBank.js';
 import { postMortemService } from '../src/services/postmortem.js';
 
 async function runTests() {
-  console.log('🧪 Starting OpsMemory AI Backend & API Integration Test Suite...');
+  console.log('🧪 Starting SmaranAI Backend & API Integration Test Suite...');
 
   // 1. Natural Language Parsing Test
   console.log('\n--- 1. Testing Natural Language Parser ---');

@@ -1,4 +1,4 @@
-# OpsMemory AI — Autonomous Incident Response Agent Powered by Hindsight (HackwithHyderabad 4.0)
+# SmaranAI — Autonomous Incident Response Agent Powered by Hindsight (HackwithHyderabad 4.0)
 
 > **"An AI incident-response engineer that remembers every production failure and learns from every resolution."**
 
@@ -8,7 +8,7 @@
 [![Theme](https://img.shields.io/badge/Theme-Strict%20Light-10b981.svg)](#tech-stack)
 [![License: MIT](https://img.shields.io/badge/License-MIT-slate.svg)](LICENSE)
 
-OpsMemory AI is a production-grade autonomous incident-response platform built for software engineering and SRE/DevOps teams. Unlike stateless chatbots or generic RAG tools that investigate every outage from scratch, **OpsMemory AI gets measurably smarter and faster over time because of persistent Hindsight memory**—retaining resolutions, engineer feedback, post-mortems, and critically, **past failed remediation attempts**.
+SmaranAI is a production-grade autonomous incident-response platform built for software engineering and SRE/DevOps teams. Unlike stateless chatbots or generic RAG tools that investigate every outage from scratch, **SmaranAI gets measurably smarter and faster over time because of persistent Hindsight memory**—retaining resolutions, engineer feedback, post-mortems, and critically, **past failed remediation attempts**.
 
 ---
 
@@ -17,7 +17,7 @@ OpsMemory AI is a production-grade autonomous incident-response platform built f
 ```mermaid
 flowchart LR
   A["Datadog / PagerDuty Webhook or UI Alert"] --> B["Express Backend & Groq LLM Orchestrator"]
-  B -->|"recall() - TEMPR Search"| C[("Hindsight Bank: opsmemory-production")]
+  B -->|"recall() - TEMPR Search"| C[("Hindsight Bank: smaranai-production")]
   C -->|"EXPERIENCE, FACT, OBSERVATION, OPINION"| D["Memory Trace + Negative Memory Guard"]
   D --> E["Calibrated Multi-Candidate Diagnosis"]
   E --> F["Stateless AI vs. Hindsight Comparison"]
@@ -31,7 +31,7 @@ flowchart LR
 
 ```text
                        ┌──────────────────────────────────────────────────────────┐
-                       │         OPSMEMORY WEB UI (Strict Light Theme)            │
+                       │         SMARANAI WEB UI (Strict Light Theme)            │
                        │  • Weekly SRE Intelligence Brief (Hindsight reflect())   │
                        │  • Live Memory Trace + Stateless vs. Hindsight Compare   │
                        │  • Datadog / PagerDuty Webhook Simulator                 │
@@ -46,7 +46,7 @@ flowchart LR
                                                     │
                                                     ▼
                        ┌──────────────────────────────────────────────────────────┐
-                       │       HINDSIGHT MEMORY PLANE (`opsmemory-production`)    │
+                       │       HINDSIGHT MEMORY PLANE (`smaranai-production`)    │
                        │  • recall()  -> Historical matches + Negative Memory     │
                        │  • reflect() -> Cross-incident SRE Intelligence Brief    │
                        │  • retain()  -> Experiences, Opinions & Post-Mortems     │
@@ -73,7 +73,7 @@ Follow this exact flow during judging to prove **"Before vs. After Hindsight Mem
    - Launch **Scenario C: Failed Solution Memory** (or click **Fire Webhook Alert: `Datadog: redis-cluster Lock Contention`**).
    - Point out the **Without Memory vs. With Hindsight** comparison:
      - **Stateless Chatbot (No Memory)**: Falls into the `INC-1098` trap by recommending scaling `DB_POOL_MAX`.
-     - **OpsMemory (With Hindsight)**: Recalls that DB pool scaling **FAILED** in `INC-1098`, fires the Negative Memory Filter, and routes directly to Redis cluster remediation!
+     - **SmaranAI (With Hindsight)**: Recalls that DB pool scaling **FAILED** in `INC-1098`, fires the Negative Memory Filter, and routes directly to Redis cluster remediation!
 5. **0:52 – 1:00 | Human Approval Gate & Post-Mortem Retention**
    - Click **Review & Authorize** to run the remediation safely, click **Resolve & Retain**, open **Draft Post-Mortem** $\rightarrow$ **Save to Hindsight** (`retain()`), and verify `MEMORY RETAINED` in the trace.
 
@@ -81,7 +81,7 @@ Follow this exact flow during judging to prove **"Before vs. After Hindsight Mem
 
 ## 🎯 HackwithHyderabad 4.0 Judging Alignment
 
-| Criteria | Weight | How OpsMemory AI Excels |
+| Criteria | Weight | How SmaranAI Excels |
 | :--- | :---: | :--- |
 | **Innovation** | **30%** | Autonomous Datadog/PagerDuty webhook ingestion + real-time side-by-side **Stateless LLM vs. Hindsight Memory** comparison proving why memory prevents real outages. |
 | **Use of Hindsight Memory** | **25%** | Uses `@vectorize-io/hindsight-client` (`retain`, `recall`, `reflect`) across `EXPERIENCE`, `FACT`, `OBSERVATION`, and `OPINION` records with live memory tracing and a Weekly SRE Intelligence Brief. |
@@ -110,14 +110,14 @@ Copy `.env.example` to `backend/.env` (or root `.env`) and fill in your keys as 
 PORT=3001
 HINDSIGHT_API_URL=https://api.hindsight.vectorize.io   # or http://localhost:8888 for Docker
 HINDSIGHT_API_KEY=your_hindsight_api_key
-HINDSIGHT_BANK_ID=opsmemory-production
+HINDSIGHT_BANK_ID=smaranai-production
 
 GROQ_API_KEY=your_groq_api_key
 GROQ_MODEL=openai/gpt-oss-120b
 GROQ_FALLBACK_MODEL=qwen/qwen3-32b
 ```
 
-*(Note: If keys are omitted or offline, OpsMemory AI runs automatically in deterministic fallback + Local Active Mirror mode so demos never fail.)*
+*(Note: If keys are omitted or offline, SmaranAI runs automatically in deterministic fallback + Local Active Mirror mode so demos never fail.)*
 
 ### 2. Install, Test, Build & Run
 
@@ -152,7 +152,7 @@ docker compose up --build
 
 - [x] **GitHub Repository**: Public codebase pushed to [`deekshithagilla/Microsoft-Hackathon`](https://github.com/deekshithagilla/Microsoft-Hackathon) with reproducible setup and `render.yaml` / `docker-compose.yml`.
 - [ ] **Live Deployed Demo URL**: Deployed via Render Blueprint (`render.yaml`) or Vercel + Render and linked in hackathon submission.
-- [x] **Hindsight Memory Explanation**: Documented `retain()`, `recall()`, and `reflect()` flows across `EXPERIENCE`, `FACT`, `OBSERVATION`, and `OPINION` types in `opsmemory-production`.
-- [ ] **Team Member Technical Article**: Published article explaining how OpsMemory AI eliminates SRE "Incident Amnesia" using Hindsight (Negative Memory Guard + 70%+ MTTR reduction).
+- [x] **Hindsight Memory Explanation**: Documented `retain()`, `recall()`, and `reflect()` flows across `EXPERIENCE`, `FACT`, `OBSERVATION`, and `OPINION` types in `smaranai-production`.
+- [ ] **Team Member Technical Article**: Published article explaining how SmaranAI eliminates SRE "Incident Amnesia" using Hindsight (Negative Memory Guard + 70%+ MTTR reduction).
 - [ ] **Social Media Post**: Published launch post tagging HackwithHyderabad 4.0 & Hindsight/Vectorize with screenshots/demo clip.
 - [ ] **Demo Video (60–120s)**: Recorded walkthrough following the 60-Second Live Demo Script above showing Day 1, Day 18, Scenario C comparison, live webhook, and post-mortem retention.

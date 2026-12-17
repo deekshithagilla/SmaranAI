@@ -7,12 +7,12 @@ interface WorkflowBannerProps {
 }
 
 const WORKFLOW_STEPS = [
-  { step: 1, label: 'Problem occurs', accent: 'bg-rose-50 text-rose-700 border-rose-200' },
-  { step: 2, label: 'System investigates', accent: 'bg-blue-50 text-blue-700 border-blue-200' },
-  { step: 3, label: 'Past knowledge checked', accent: 'bg-violet-50 text-violet-700 border-violet-200' },
-  { step: 4, label: 'Solution suggested', accent: 'bg-blue-50 text-blue-700 border-blue-200' },
-  { step: 5, label: 'Problem resolved', accent: 'bg-teal-50 text-teal-700 border-teal-200' },
-  { step: 6, label: 'Knowledge saved', accent: 'bg-violet-50 text-violet-700 border-violet-200' },
+  { step: 1, label: 'Problem occurs' },
+  { step: 2, label: 'System investigates' },
+  { step: 3, label: 'Past knowledge checked' },
+  { step: 4, label: 'Solution suggested' },
+  { step: 5, label: 'Problem resolved' },
+  { step: 6, label: 'Knowledge saved' },
 ] as const;
 
 export const WorkflowBanner: React.FC<WorkflowBannerProps> = ({
@@ -20,11 +20,11 @@ export const WorkflowBanner: React.FC<WorkflowBannerProps> = ({
   compact = false,
 }) => {
   return (
-    <div className={`bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] ${compact ? 'px-4 py-3.5' : 'px-5 py-4'}`}>
+    <div className={`bg-white border border-slate-200 rounded-2xl shadow-xs ${compact ? 'px-5 py-4' : 'px-6 py-5'}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
-        <span className="text-xs font-semibold text-[#0F1B33]">How OpsMemory AI Works</span>
-        <span className="text-xs text-slate-500">
-          Every fixed problem feeds back into Past Incident Knowledge
+        <span className="text-sm font-semibold text-slate-900">Investigation Workflow</span>
+        <span className="text-sm text-slate-500">
+          Every resolved issue adds to your team&apos;s permanent memory
         </span>
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
@@ -36,18 +36,18 @@ export const WorkflowBanner: React.FC<WorkflowBannerProps> = ({
           return (
             <div
               key={item.step}
-              className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-xs transition ${
+              className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-sm transition ${
                 isCurrent
                   ? isMemoryStep
-                    ? 'bg-violet-50 border-violet-300 text-violet-900 font-semibold'
-                    : 'bg-blue-50 border-blue-300 text-blue-900 font-semibold'
+                    ? 'bg-violet-50 border-violet-300 text-violet-950 font-semibold'
+                    : 'bg-blue-50 border-blue-300 text-blue-950 font-semibold'
                   : isCompleted
                   ? 'bg-teal-50/70 border-teal-200 text-teal-900 font-medium'
-                  : 'bg-slate-50/80 border-slate-200/80 text-slate-600'
+                  : 'bg-slate-50 border-slate-200/80 text-slate-600'
               }`}
             >
               <span
-                className={`w-5 h-5 rounded-full text-[11px] font-semibold flex items-center justify-center shrink-0 ${
+                className={`w-6 h-6 rounded-full text-xs font-bold flex items-center justify-center shrink-0 ${
                   isCurrent
                     ? isMemoryStep
                       ? 'bg-violet-600 text-white'
@@ -57,9 +57,9 @@ export const WorkflowBanner: React.FC<WorkflowBannerProps> = ({
                     : 'bg-white border border-slate-300 text-slate-600'
                 }`}
               >
-                {isCompleted ? <Check className="w-3 h-3" /> : item.step}
+                {isCompleted ? <Check className="w-3.5 h-3.5" /> : item.step}
               </span>
-              <span className="leading-tight">{item.label}</span>
+              <span className="leading-snug">{item.label}</span>
             </div>
           );
         })}

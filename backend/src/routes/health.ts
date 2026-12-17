@@ -13,7 +13,7 @@ router.get('/', async (req: Request, res: Response) => {
 
   res.json({
     status: 'healthy',
-    name: 'OpsMemory AI Engine',
+    name: 'SmaranAI Engine',
     version: '1.1.0',
     timestamp: new Date().toISOString(),
     hindsight: {

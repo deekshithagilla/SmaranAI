@@ -47,7 +47,7 @@ export class PostMortemService {
       id: uuidv4(),
       incidentId: incident.id,
       title: `Summary Report: ${incident.title} (${incident.service})`,
-      summary: `On ${new Date(incident.createdAt).toLocaleDateString()}, the ${incident.service} experienced a ${incident.severity} issue with slow responses (${incident.metrics.latencyMs}ms) and a ${incident.metrics.errorRate}% error rate. OpsMemory reviewed the symptoms, checked similar past incidents, and guided the fix that restored normal service in ${recoveryMinutes} minutes.`,
+      summary: `On ${new Date(incident.createdAt).toLocaleDateString()}, the ${incident.service} experienced a ${incident.severity} issue with slow responses (${incident.metrics.latencyMs}ms) and a ${incident.metrics.errorRate}% error rate. SmaranAI reviewed the symptoms, checked similar past incidents, and guided the fix that restored normal service in ${recoveryMinutes} minutes.`,
       timeline,
       impact: `Affected roughly ${estimatedImpactCount > 0 ? estimatedImpactCount.toLocaleString() : '100+'} requests to ${incident.service} over ${recoveryMinutes} minutes. No data was lost or corrupted.`,
       symptoms: dynamicSymptoms.length > 0 ? dynamicSymptoms : [`Elevated latency anomaly on ${incident.service}`],

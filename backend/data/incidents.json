@@ -7,21 +7,21 @@
     "status": "triggered",
     "description": "Payments API latency increased to 5.2 seconds with a 21.4% error rate following deployment of v2.8.2. Multiple clients report 504 Gateway Timeout during checkout processing.",
     "environment": "production",
-    "createdAt": "2026-09-29T15:56:38.047Z",
-    "updatedAt": "2026-09-29T16:12:38.050Z",
+    "createdAt": "2026-12-17T18:12:10.327Z",
+    "updatedAt": "2026-12-17T18:28:10.330Z",
     "metrics": {
       "errorRate": 21.4,
       "latencyMs": 5240,
       "cpuPercent": 78,
       "memoryPercent": 68,
       "dbConnectionsPercent": 97,
-      "timestamp": "2026-09-29T16:14:38.050Z"
+      "timestamp": "2026-12-17T18:30:10.330Z"
     },
     "deployment": {
       "version": "v2.8.2",
-      "deployedAt": "2026-09-29T15:39:38.050Z",
+      "deployedAt": "2026-12-17T17:55:10.330Z",
       "commitHash": "7f9c2a1",
-      "author": "alex.dev@opsmemory.io",
+      "author": "alex.dev@smaranai.io",
       "description": "Add support for merchant batch processing and invoice webhook hooks",
       "changedFiles": [
         "src/services/batchProcessor.ts",
@@ -38,7 +38,7 @@
     "timeline": [
       {
         "id": "t-1",
-        "timestamp": "2026-09-29T15:56:38.050Z",
+        "timestamp": "2026-12-17T18:12:10.330Z",
         "source": "system",
         "title": "Alert Fired: P1 High 5xx Error Rate",
         "description": "PagerDuty triggered: payments-api error rate breached threshold (21.4% > 2.0%)",
@@ -46,9 +46,9 @@
       },
       {
         "id": "t-2",
-        "timestamp": "2026-09-29T15:58:38.050Z",
+        "timestamp": "2026-12-17T18:14:10.330Z",
         "source": "agent",
-        "title": "OpsMemory AI Ingested Incident",
+        "title": "SmaranAI Ingested Incident",
         "description": "Auto-correlated metrics: DB connection saturation at 97%, latency at 5240ms",
         "status": "completed"
       }
@@ -65,9 +65,9 @@
     "status": "resolved",
     "description": "Auth service CPU peaked at 94% with auth verification latency reaching 3.8s.",
     "environment": "production",
-    "createdAt": "2026-09-29T13:14:38.050Z",
-    "updatedAt": "2026-09-29T14:14:38.050Z",
-    "resolvedAt": "2026-09-29T14:14:38.050Z",
+    "createdAt": "2026-12-17T15:30:10.330Z",
+    "updatedAt": "2026-12-17T16:30:10.330Z",
+    "resolvedAt": "2026-12-17T16:30:10.330Z",
     "recoveryTimeMinutes": 7,
     "metrics": {
       "errorRate": 4.2,
@@ -75,7 +75,7 @@
       "cpuPercent": 94,
       "memoryPercent": 62,
       "dbConnectionsPercent": 44,
-      "timestamp": "2026-09-29T13:14:38.050Z"
+      "timestamp": "2026-12-17T15:30:10.330Z"
     },
     "logs": [
       "[WARN] auth-service: Heavy cryptographic key computation on event loop",
@@ -84,7 +84,7 @@
     "timeline": [
       {
         "id": "t-auth-1",
-        "timestamp": "2026-09-29T13:14:38.050Z",
+        "timestamp": "2026-12-17T15:30:10.330Z",
         "source": "system",
         "title": "Alert Fired: Auth Service High Latency",
         "description": "P2 Latency threshold breached on /auth/verify",
@@ -92,7 +92,7 @@
       },
       {
         "id": "t-auth-2",
-        "timestamp": "2026-09-29T13:19:38.050Z",
+        "timestamp": "2026-12-17T15:35:10.330Z",
         "source": "agent",
         "title": "Recalled Hindsight Memory INC-1150",
         "description": "Agent identified uncached JWKS public key lookups based on memory match.",
@@ -100,57 +100,10 @@
       },
       {
         "id": "t-auth-3",
-        "timestamp": "2026-09-29T14:14:38.050Z",
+        "timestamp": "2026-12-17T16:30:10.330Z",
         "source": "engineer",
         "title": "Resolved by SRE Team",
         "description": "Cached JWKS keys with 15m TTL. Latency normalized to 38ms.",
-        "status": "completed"
-      }
-    ],
-    "memoryMatches": [],
-    "diagnosisCandidates": [],
-    "recommendedActions": []
-  },
-  {
-    "id": "INC-1746",
-    "title": "Payments API latency increased to 5.2 seconds after today's ",
-    "service": "payments-api",
-    "severity": "P1",
-    "status": "triggered",
-    "description": "Payments API latency increased to 5.2 seconds after today's deployment. Database connections reached 98% with 504 Gateway Timeouts.",
-    "environment": "production",
-    "createdAt": "2026-09-29T16:23:39.825Z",
-    "updatedAt": "2026-09-29T16:23:39.827Z",
-    "metrics": {
-      "errorRate": 18.5,
-      "latencyMs": 4800,
-      "cpuPercent": 75,
-      "memoryPercent": 68,
-      "dbConnectionsPercent": 98,
-      "timestamp": "2026-09-29T16:23:38.668Z"
-    },
-    "deployment": {
-      "version": "v2.8.2",
-      "deployedAt": "2026-09-29T15:53:38.669Z",
-      "commitHash": "8f7a1b2",
-      "author": "deploy-bot@opsmemory.io",
-      "description": "Production release deployment",
-      "changedFiles": [
-        "config/production.json",
-        "src/db/connection.ts"
-      ]
-    },
-    "logs": [
-      "[ERROR] TimeoutException: Timed out waiting for connection from pool \"pg-pool-main\"",
-      "[FATAL] HTTP 504 Gateway Timeout for POST /v1/charges"
-    ],
-    "timeline": [
-      {
-        "id": "8ce0d080-564d-4318-becb-e0830707f3b6",
-        "timestamp": "2026-09-29T16:23:39.825Z",
-        "source": "system",
-        "title": "Incident Registered",
-        "description": "Incident INC-1746 created for service \"payments-api\". Ready for investigation.",
         "status": "completed"
       }
     ],

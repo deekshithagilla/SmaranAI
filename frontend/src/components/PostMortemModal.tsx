@@ -60,85 +60,85 @@ export const PostMortemModal: React.FC<PostMortemModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-xs flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 backdrop-blur-[1px] flex items-center justify-center p-4">
       <div className="bg-white rounded-2xl shadow-xl border border-slate-200 w-full max-w-3xl overflow-hidden max-h-[90vh] flex flex-col">
         <div className="px-6 py-4 border-b border-slate-200 bg-violet-50/50 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <FileText className="w-4 h-4 text-violet-600" />
+          <div className="flex items-center gap-2.5">
+            <FileText className="w-5 h-5 text-violet-600" />
             <div>
-              <h2 className="text-sm font-bold text-[#0F1B33]">Incident Summary Report</h2>
-              <p className="text-xs text-slate-500">Review, edit, and save this knowledge for future incidents</p>
+              <h2 className="text-base font-bold text-slate-900">Incident Summary Report</h2>
+              <p className="text-sm text-slate-600">Review, edit, and save this knowledge for future incidents</p>
             </div>
           </div>
-          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-600 p-1">
-            <X className="w-4 h-4" />
+          <button type="button" onClick={onClose} className="text-slate-400 hover:text-slate-700 p-1">
+            <X className="w-5 h-5" />
           </button>
         </div>
 
-        <div className="p-6 space-y-4 overflow-y-auto text-xs flex-1">
+        <div className="p-6 space-y-4 overflow-y-auto flex-1">
           {isSuccess && (
-            <div className="p-3 bg-teal-50 border border-teal-200 rounded-lg flex items-center gap-2 text-teal-900 font-semibold">
+            <div className="p-3.5 bg-teal-50 border border-teal-200 rounded-xl flex items-center gap-2.5 text-sm text-teal-900 font-semibold">
               <CheckCircle2 className="w-4 h-4 text-teal-600 shrink-0" />
               <span>Saved to Past Incident Knowledge! Future searches will find this solution.</span>
             </div>
           )}
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Report Title</label>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">Report Title</label>
             <input
               type="text"
               value={title}
               onChange={e => setTitle(e.target.value)}
-              className="w-full px-3 py-2 border border-slate-200 rounded-lg font-medium text-slate-900"
+              className="w-full px-3.5 py-2.5 border border-slate-200 rounded-xl text-[15px] font-semibold text-slate-900"
             />
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">What Happened (Summary)</label>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">What Happened (Summary)</label>
             <textarea
               rows={3}
               value={summary}
               onChange={e => setSummary(e.target.value)}
-              className="w-full p-2.5 border border-slate-200 rounded-lg text-slate-800 leading-relaxed"
+              className="w-full p-3 border border-slate-200 rounded-xl text-[15px] text-slate-800 leading-relaxed"
             />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Why It Happened</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">Why It Happened</label>
               <textarea
                 rows={2}
                 value={rootCause}
                 onChange={e => setRootCause(e.target.value)}
-                className="w-full p-2.5 border border-slate-200 rounded-lg text-slate-800"
+                className="w-full p-3 border border-slate-200 rounded-xl text-[15px] text-slate-800"
               />
             </div>
             <div>
-              <label className="block font-medium text-slate-700 mb-1">How It Was Fixed</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">How It Was Fixed</label>
               <textarea
                 rows={2}
                 value={resolution}
                 onChange={e => setResolution(e.target.value)}
-                className="w-full p-2.5 border border-slate-200 rounded-lg text-emerald-800 font-medium"
+                className="w-full p-3 border border-slate-200 rounded-xl text-[15px] text-teal-900 font-semibold"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className="block font-medium text-slate-700 mb-1">Impact</label>
+              <label className="block text-sm font-semibold text-slate-700 mb-1.5">Impact</label>
               <textarea
                 rows={2}
                 value={impact}
                 onChange={e => setImpact(e.target.value)}
-                className="w-full p-2.5 border border-slate-200 rounded-lg text-slate-800"
+                className="w-full p-3 border border-slate-200 rounded-xl text-[15px] text-slate-800"
               />
             </div>
-            <div className="p-3 bg-slate-50 border border-slate-200 rounded-lg flex flex-col justify-center">
-              <span className="text-slate-500">Time to Fix</span>
+            <div className="p-4 bg-slate-50 border border-slate-200 rounded-xl flex flex-col justify-center">
+              <span className="text-sm text-slate-500 font-medium">Time to Fix</span>
               <div className="flex items-center gap-2 mt-1">
-                <Clock className="w-4 h-4 text-blue-600" />
-                <span className="text-lg font-semibold text-slate-900">
+                <Clock className="w-5 h-5 text-blue-600" />
+                <span className="text-xl font-bold text-slate-900 tabular-nums">
                   {postMortem.recoveryTimeMinutes} minutes
                 </span>
               </div>
@@ -146,31 +146,35 @@ export const PostMortemModal: React.FC<PostMortemModalProps> = ({
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Lessons Learned (one per line)</label>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Lessons Learned (one per line)
+            </label>
             <textarea
               rows={3}
               value={lessonsLearned}
               onChange={e => setLessonsLearned(e.target.value)}
-              className="w-full p-2.5 border border-slate-200 rounded-lg text-slate-800"
+              className="w-full p-3 border border-slate-200 rounded-xl text-[15px] text-slate-800"
             />
           </div>
 
           <div>
-            <label className="block font-medium text-slate-700 mb-1">Follow-up Actions (one per line)</label>
+            <label className="block text-sm font-semibold text-slate-700 mb-1.5">
+              Follow-up Actions (one per line)
+            </label>
             <textarea
               rows={2}
               value={actionItems}
               onChange={e => setActionItems(e.target.value)}
-              className="w-full p-2.5 border border-slate-200 rounded-lg text-slate-800"
+              className="w-full p-3 border border-slate-200 rounded-xl text-[15px] text-slate-800"
             />
           </div>
         </div>
 
-        <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2">
+        <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex items-center justify-end gap-2.5">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 text-xs text-slate-600 border border-slate-200 bg-white rounded-lg font-medium"
+            className="px-4 py-2.5 text-sm text-slate-600 border border-slate-200 bg-white rounded-xl font-semibold"
           >
             Close
           </button>
@@ -178,11 +182,11 @@ export const PostMortemModal: React.FC<PostMortemModalProps> = ({
             type="button"
             onClick={handleSave}
             disabled={isRetaining}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-medium flex items-center gap-1.5 disabled:opacity-50"
+            className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-sm font-semibold flex items-center gap-2 disabled:opacity-50"
           >
             {isRetaining ? (
               <>
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <Loader2 className="w-4 h-4 animate-spin" />
                 <span>Saving...</span>
               </>
             ) : (

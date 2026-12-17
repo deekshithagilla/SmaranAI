@@ -20,18 +20,18 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
 
   return (
-    <div className="bg-white rounded-xl border border-slate-200 shadow-xs p-5 space-y-4">
-      <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-xs p-6 space-y-4">
+      <div className="flex items-center justify-between pb-3.5 border-b border-slate-100">
         <div>
-          <h2 className="text-sm font-semibold text-[#0F1B33]">Step-by-Step Activity</h2>
-          <p className="text-xs text-slate-500">Everything checked and done for this incident</p>
+          <h2 className="text-base font-bold text-slate-900">Step-by-Step Activity</h2>
+          <p className="text-sm text-slate-500">Everything checked and executed for this incident</p>
         </div>
-        <span className="text-xs font-medium text-slate-500 tabular-nums">
+        <span className="text-sm font-medium text-slate-500 tabular-nums">
           {isInvestigating ? 'Working...' : `${timeline.length} steps`}
         </span>
       </div>
 
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {timeline.map((event, idx) => {
           const isOpen = Boolean(expanded[event.id]);
           const isWarning = event.status === 'warning';
@@ -44,7 +44,7 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
               onClick={() =>
                 event.detail && setExpanded(prev => ({ ...prev, [event.id]: !prev[event.id] }))
               }
-              className={`p-3.5 rounded-lg border text-xs transition ${
+              className={`p-4 rounded-xl border transition ${
                 event.detail ? 'cursor-pointer hover:border-slate-300' : ''
               } ${
                 isWarning
@@ -57,7 +57,7 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2.5">
                   {isWarning ? (
                     <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                   ) : isMemory ? (
@@ -67,24 +67,24 @@ export const TimelineStream: React.FC<TimelineStreamProps> = ({
                   ) : (
                     <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
                   )}
-                  <span className="font-semibold text-[#0F1B33]">{event.title}</span>
+                  <span className="text-[15px] font-semibold text-slate-900">{event.title}</span>
                 </div>
 
-                <div className="flex items-center gap-2 text-slate-400 tabular-nums">
+                <div className="flex items-center gap-2 text-sm text-slate-400 tabular-nums">
                   <span>
                     {new Date(event.timestamp).toLocaleTimeString([], {
                       hour: '2-digit',
                       minute: '2-digit',
                     })}
                   </span>
-                  {event.detail && (isOpen ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />)}
+                  {event.detail && (isOpen ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />)}
                 </div>
               </div>
 
-              <p className="text-slate-600 mt-1 pl-6 leading-relaxed">{event.description}</p>
+              <p className="text-sm text-slate-600 mt-1.5 pl-6.5 leading-relaxed">{event.description}</p>
 
               {isOpen && event.detail && (
-                <div className="mt-2 ml-6 p-2.5 bg-white border border-slate-200 rounded font-mono text-[11px] text-slate-700 overflow-x-auto whitespace-pre-wrap">
+                <div className="mt-2.5 ml-6 p-3 bg-white border border-slate-200 rounded-xl font-mono text-xs text-slate-700 overflow-x-auto whitespace-pre-wrap">
                   {event.detail}
                 </div>
               )}

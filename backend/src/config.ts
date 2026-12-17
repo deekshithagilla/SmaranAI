@@ -15,7 +15,7 @@ export const config = {
   nodeEnv: process.env.NODE_ENV || 'development',
   hindsightUrl: rawHindsightUrl.replace(/\/$/, ''),
   hindsightApiKey: process.env.HINDSIGHT_API_KEY || '',
-  hindsightBankId: process.env.HINDSIGHT_BANK_ID || 'opsmemory-production',
+  hindsightBankId: process.env.HINDSIGHT_BANK_ID || 'smaranai-production',
   groqApiKey: process.env.GROQ_API_KEY || '',
   groqModel: process.env.GROQ_MODEL || process.env.LLM_MODEL || 'openai/gpt-oss-120b',
   groqFallbackModel: process.env.GROQ_FALLBACK_MODEL || 'qwen/qwen3-32b',

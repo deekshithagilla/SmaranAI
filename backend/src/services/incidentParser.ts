@@ -79,7 +79,7 @@ Schema:
                 version: parsed.deployment,
                 deployedAt: new Date().toISOString(),
                 commitHash: 'a1b2c3d',
-                author: 'release-bot@opsmemory.io',
+                author: 'release-bot@smaranai.io',
                 description: 'Recent update',
                 changedFiles: [],
               }
@@ -170,7 +170,7 @@ Schema:
             version: 'v2.8.2',
             deployedAt: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
             commitHash: '7f9c2a1',
-            author: 'release-bot@opsmemory.io',
+            author: 'release-bot@smaranai.io',
             description: 'Recent application update',
             changedFiles: ['src/db/connection.ts', 'config/production.json'],
           }

@@ -1,5 +1,5 @@
 {
-  "name": "opsmemory-ai",
+  "name": "smaran-ai",
   "version": "1.0.0",
   "description": "An AI incident-response engineer that remembers every production failure and learns from every resolution using Hindsight memory.",
   "private": true,
@@ -21,6 +21,6 @@
     "devops",
     "memory"
   ],
-  "author": "OpsMemory Team",
+  "author": "SmaranAI Team",
   "license": "MIT"
 }

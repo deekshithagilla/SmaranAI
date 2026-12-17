@@ -2,42 +2,80 @@ import React, { useState, useEffect } from 'react';
 import { Sidebar, AppView } from './components/Sidebar';
 import { Header } from './components/Header';
 import { Dashboard } from './components/Dashboard';
+import { IncidentsPage } from './components/IncidentsPage';
 import { IncidentDetail } from './components/IncidentDetail';
 import { LearningLoopView } from './components/LearningLoopView';
 import { MemoryExplorer } from './components/MemoryExplorer';
 import { SimulationLauncher } from './components/SimulationLauncher';
+import { AlertsPage } from './components/AlertsPage';
 import { SettingsView } from './components/SettingsView';
 import { CreateIncidentModal } from './components/CreateIncidentModal';
 import { LoginPage, UserProfile } from './components/LoginPage';
 import { Incident, DashboardStats, LlmStatus } from './types';
 import { api } from './api/client';
+import {
+  parseLocationPath,
+  buildPathForView,
+  navigateToPath,
+} from './utils/navigation';
 
 export const App: React.FC = () => {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
     try {
-      const stored = localStorage.getItem('opsmemory_user');
+      const stored = localStorage.getItem('smaranai_user');
       return stored ? JSON.parse(stored) : null;
     } catch {
       return null;
     }
   });
 
-  const [currentView, setCurrentView] = useState<AppView>('dashboard');
+  const initialRoute = parseLocationPath(
+    typeof window !== 'undefined' ? window.location.pathname : '/overview'
+  );
+
+  const [authMode, setAuthMode] = useState<'login' | 'signup'>(
+    initialRoute.authMode || 'login'
+  );
+  const [currentView, setCurrentView] = useState<AppView>(initialRoute.view);
+  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(
+    initialRoute.incidentId || null
+  );
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
-  const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [hindsightConnected, setHindsightConnected] = useState(false);
   const [hindsightModeLabel, setHindsightModeLabel] = useState('Local Active Mirror');
-  const [hindsightBankId, setHindsightBankId] = useState('opsmemory-production');
+  const [hindsightBankId, setHindsightBankId] = useState('smaranai-production');
   const [llmStatus, setLlmStatus] = useState<LlmStatus>({
     provider: 'Groq',
     model: 'openai/gpt-oss-120b',
     groqConfigured: false,
     mode: 'offline_fallback',
   });
+
+  const goToView = (view: AppView, incidentId?: string | null) => {
+    setCurrentView(view);
+    if (incidentId !== undefined) {
+      setSelectedIncidentId(incidentId);
+    }
+    navigateToPath(buildPathForView(view, incidentId ?? selectedIncidentId));
+  };
+
+  useEffect(() => {
+    const handlePopState = () => {
+      const parsed = parseLocationPath(window.location.pathname);
+      if (parsed.authMode) {
+        setAuthMode(parsed.authMode);
+      }
+      setCurrentView(parsed.view);
+      setSelectedIncidentId(parsed.incidentId || null);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   const loadData = async () => {
     try {
@@ -71,27 +109,40 @@ export const App: React.FC = () => {
 
   useEffect(() => {
     if (currentUser) {
+      if (
+        window.location.pathname === '/' ||
+        window.location.pathname === '/login' ||
+        window.location.pathname === '/signup'
+      ) {
+        navigateToPath('/overview', true);
+        setCurrentView('dashboard');
+      }
       loadData();
       const interval = setInterval(loadData, 15000);
       return () => clearInterval(interval);
+    } else if (
+      window.location.pathname !== '/login' &&
+      window.location.pathname !== '/signup'
+    ) {
+      navigateToPath('/login', true);
     }
   }, [currentUser]);
 
   const handleAuthSuccess = (user: UserProfile) => {
     setCurrentUser(user);
     try {
-      localStorage.setItem('opsmemory_user', JSON.stringify(user));
+      localStorage.setItem('smaranai_user', JSON.stringify(user));
     } catch (e) {
       console.error('Failed to save user session', e);
     }
-    setCurrentView('dashboard');
+    goToView('dashboard', null);
     loadData();
   };
 
   const handleUpdateUser = (updated: UserProfile) => {
     setCurrentUser(updated);
     try {
-      localStorage.setItem('opsmemory_user', JSON.stringify(updated));
+      localStorage.setItem('smaranai_user', JSON.stringify(updated));
     } catch (e) {
       console.error('Failed to persist updated profile', e);
     }
@@ -100,21 +151,21 @@ export const App: React.FC = () => {
   const handleSignOut = () => {
     setCurrentUser(null);
     try {
-      localStorage.removeItem('opsmemory_user');
+      localStorage.removeItem('smaranai_user');
     } catch (e) {
       console.error('Failed to clear user session', e);
     }
+    setAuthMode('login');
+    navigateToPath('/login');
   };
 
   const handleSelectIncident = (id: string) => {
-    setSelectedIncidentId(id);
-    setCurrentView('incident');
+    goToView('incident', id);
   };
 
   const handleIncidentCreated = (incident: Incident) => {
     setIncidents(prev => [incident, ...prev]);
-    setSelectedIncidentId(incident.id);
-    setCurrentView('incident');
+    goToView('incident', incident.id);
     loadData();
   };
 
@@ -125,8 +176,7 @@ export const App: React.FC = () => {
 
   const handleScenarioLaunched = async (incident: Incident) => {
     setIncidents(prev => [incident, ...prev]);
-    setSelectedIncidentId(incident.id);
-    setCurrentView('incident');
+    goToView('incident', incident.id);
     if (incident.diagnosisCandidates && incident.diagnosisCandidates.length > 0) {
       loadData();
       return;
@@ -143,24 +193,31 @@ export const App: React.FC = () => {
     if (window.confirm('Reset all sample incidents and memories back to initial defaults?')) {
       await api.resetData();
       await loadData();
-      setCurrentView('dashboard');
-      setSelectedIncidentId(null);
+      goToView('dashboard', null);
     }
   };
 
   if (!currentUser) {
-    return <LoginPage onLoginSuccess={handleAuthSuccess} />;
+    return (
+      <LoginPage
+        initialMode={authMode}
+        onModeChange={mode => {
+          setAuthMode(mode);
+          navigateToPath(mode === 'signup' ? '/signup' : '/login');
+        }}
+        onLoginSuccess={handleAuthSuccess}
+      />
+    );
   }
 
   const selectedIncident = incidents.find(i => i.id === selectedIncidentId) || incidents[0];
   const activeCount = incidents.filter(i => i.status !== 'resolved').length;
 
   return (
-    <div className="min-h-screen bg-[#F4F7FB] text-slate-900 flex selection:bg-blue-100 selection:text-blue-900">
-      {/* Deep Navy Navigation Sidebar */}
+    <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex selection:bg-blue-100 selection:text-blue-900">
       <Sidebar
         currentView={currentView}
-        onNavigate={setCurrentView}
+        onNavigate={view => goToView(view)}
         activeIncidentsCount={activeCount}
         hindsightConnected={hindsightConnected}
         hindsightModeLabel={hindsightModeLabel}
@@ -171,7 +228,6 @@ export const App: React.FC = () => {
         onCloseMobile={() => setMobileNavOpen(false)}
       />
 
-      {/* Right Workspace Column */}
       <div className="flex-1 flex flex-col min-w-0">
         <Header
           currentView={currentView}
@@ -189,29 +245,46 @@ export const App: React.FC = () => {
               stats={stats}
               currentUser={currentUser}
               onSelectIncident={handleSelectIncident}
+              onOpenIncidents={() => goToView('incidents')}
+              onOpenSimulator={() => goToView('simulator')}
+            />
+          )}
+
+          {currentView === 'incidents' && (
+            <IncidentsPage
+              incidents={incidents}
+              onSelectIncident={handleSelectIncident}
               onOpenCreate={() => setIsCreateModalOpen(true)}
-              onOpenSimulator={() => setCurrentView('simulator')}
             />
           )}
 
           {currentView === 'incident' && selectedIncident && (
             <IncidentDetail
               incident={selectedIncident}
-              onBack={() => setCurrentView('dashboard')}
+              onBack={() => goToView('incidents')}
               onIncidentUpdated={handleIncidentUpdated}
-              onOpenExplorer={() => setCurrentView('memory')}
+              onOpenExplorer={() => goToView('memory')}
               currentUser={currentUser}
             />
           )}
 
           {currentView === 'learning' && (
-            <LearningLoopView onNavigate={tab => setCurrentView(tab)} />
+            <LearningLoopView onNavigate={tab => goToView(tab)} />
           )}
 
-          {currentView === 'memory' && <MemoryExplorer />}
+          {currentView === 'memory' && (
+            <MemoryExplorer
+              onSelectIncidentId={handleSelectIncident}
+              existingIncidentIds={incidents.map(i => i.id)}
+            />
+          )}
 
           {currentView === 'simulator' && (
             <SimulationLauncher onScenarioLaunched={handleScenarioLaunched} />
+          )}
+
+          {currentView === 'alerts' && (
+            <AlertsPage onIncidentTriggered={handleScenarioLaunched} />
           )}
 
           {currentView === 'settings' && (
@@ -227,11 +300,11 @@ export const App: React.FC = () => {
           )}
         </main>
 
-        <footer className="bg-white border-t border-slate-200/80 py-3.5 mt-auto">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-500 gap-2">
-            <span>OpsMemory AI — Smart Incident Tracking &amp; Learning</span>
+        <footer className="bg-white border-t border-slate-200 py-4 mt-auto">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-sm text-slate-500 gap-2">
+            <span>SmaranAI — Incident Learning &amp; Response</span>
             <span>
-              Knowledge Engine: <strong className="font-medium text-[#0F1B33]">{hindsightModeLabel}</strong>
+              Knowledge Engine: <strong className="font-semibold text-slate-800">{hindsightModeLabel}</strong>
             </span>
           </div>
         </footer>

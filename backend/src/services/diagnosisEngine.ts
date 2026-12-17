@@ -417,7 +417,7 @@ export function buildRecommendedActions(
 }
 
 /**
- * Compare what an assistant without past knowledge would guess vs. OpsMemory using Hindsight knowledge.
+ * Compare what an assistant without past knowledge would guess vs. SmaranAI using Hindsight knowledge.
  */
 export async function buildStatelessComparison(
   incident: Incident

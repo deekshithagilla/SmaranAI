@@ -7,7 +7,7 @@ const app = createApp();
 app.listen(config.port, () => {
   const llmStatus = llmService.getStatus();
   console.log(`=======================================================`);
-  console.log(`⚡ OpsMemory AI Unified Production Engine`);
+  console.log(`⚡ SmaranAI Unified Production Engine`);
   console.log(`🚀 Server listening on http://localhost:${config.port}`);
   console.log(`🧠 Hindsight Memory Bank: "${config.hindsightBankId}"`);
   console.log(`🔗 Hindsight Target: ${config.hindsightUrl}`);

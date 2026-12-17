@@ -155,7 +155,7 @@ router.post('/:id/investigate', async (req: Request, res: Response) => {
   }
 });
 
-// POST compare Stateless LLM vs OpsMemory (Hindsight) side-by-side
+// POST compare Stateless LLM vs SmaranAI (Hindsight) side-by-side
 router.post('/:id/compare-stateless', async (req: Request, res: Response) => {
   try {
     const comparison = await agentOrchestrator.compareStatelessVsHindsight(req.params.id);

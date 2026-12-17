@@ -1,7 +1,7 @@
 {
-  "name": "opsmemory-backend",
+  "name": "smaranai-backend",
   "version": "1.0.0",
-  "description": "Backend API and AI Agent Orchestrator for OpsMemory AI with Hindsight Memory Integration",
+  "description": "Backend API and AI Agent Orchestrator for SmaranAI with Hindsight Memory Integration",
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch src/index.ts",

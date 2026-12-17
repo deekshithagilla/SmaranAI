@@ -69,7 +69,7 @@ export class AgentOrchestrator {
             version: payload.deploymentVersion || 'v2.9.0-rc1',
             deployedAt: new Date(Date.now() - 1000 * 60 * 22).toISOString(),
             commitHash: payload.recentCommitHash,
-            author: 'ci-cd@opsmemory.io',
+            author: 'ci-cd@smaranai.io',
             description: `Correlated update from ${payload.alertSource} alert`,
             changedFiles: ['src/pool/client.ts', 'deploy/prod-values.yaml'],
           }

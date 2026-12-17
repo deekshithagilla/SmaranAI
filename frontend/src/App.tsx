@@ -19,15 +19,29 @@ import {
   navigateToPath,
 } from './utils/navigation';
 
-export const App: React.FC = () => {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    try {
-      const stored = localStorage.getItem('smaranai_user');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
+function readStoredAuth(): { user: UserProfile | null; token: string | null; persistent: boolean } {
+  try {
+    const localToken = localStorage.getItem('smaranai_token');
+    const localUser = localStorage.getItem('smaranai_user');
+    if (localToken && localUser) {
+      return { user: JSON.parse(localUser), token: localToken, persistent: true };
     }
-  });
+    const sessionToken = sessionStorage.getItem('smaranai_token');
+    const sessionUser = sessionStorage.getItem('smaranai_user');
+    if (sessionToken && sessionUser) {
+      return { user: JSON.parse(sessionUser), token: sessionToken, persistent: false };
+    }
+  } catch {
+    // Ignore malformed storage
+  }
+  return { user: null, token: null, persistent: true };
+}
+
+export const App: React.FC = () => {
+  const initialAuth = readStoredAuth();
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(initialAuth.user);
+  const [authToken, setAuthToken] = useState<string | null>(initialAuth.token);
+  const [isPersistentAuth, setIsPersistentAuth] = useState<boolean>(initialAuth.persistent);
 
   const initialRoute = parseLocationPath(
     typeof window !== 'undefined' ? window.location.pathname : '/overview'
@@ -108,30 +122,56 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    if (currentUser) {
-      if (
-        window.location.pathname === '/' ||
-        window.location.pathname === '/login' ||
-        window.location.pathname === '/signup'
-      ) {
-        navigateToPath('/overview', true);
-        setCurrentView('dashboard');
+    if (!authToken) {
+      if (currentUser) {
+        setCurrentUser(null);
       }
-      loadData();
-      const interval = setInterval(loadData, 15000);
-      return () => clearInterval(interval);
-    } else if (
-      window.location.pathname !== '/login' &&
-      window.location.pathname !== '/signup'
-    ) {
-      navigateToPath('/login', true);
+      if (window.location.pathname !== '/login' && window.location.pathname !== '/signup') {
+        navigateToPath('/login', true);
+      }
+      return;
     }
-  }, [currentUser]);
 
-  const handleAuthSuccess = (user: UserProfile) => {
+    let cancelled = false;
+    api
+      .getCurrentUser(authToken)
+      .then(verifiedUser => {
+        if (cancelled) return;
+        setCurrentUser(verifiedUser);
+        if (
+          window.location.pathname === '/' ||
+          window.location.pathname === '/login' ||
+          window.location.pathname === '/signup'
+        ) {
+          navigateToPath('/overview', true);
+          setCurrentView('dashboard');
+        }
+        loadData();
+      })
+      .catch(() => {
+        if (cancelled) return;
+        handleSignOut();
+      });
+
+    const interval = setInterval(loadData, 15000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [authToken]);
+
+  const handleAuthSuccess = (user: UserProfile, token: string, rememberMe: boolean) => {
     setCurrentUser(user);
+    setAuthToken(token);
+    setIsPersistentAuth(rememberMe);
     try {
-      localStorage.setItem('smaranai_user', JSON.stringify(user));
+      localStorage.removeItem('smaranai_user');
+      localStorage.removeItem('smaranai_token');
+      sessionStorage.removeItem('smaranai_user');
+      sessionStorage.removeItem('smaranai_token');
+      const target = rememberMe ? localStorage : sessionStorage;
+      target.setItem('smaranai_user', JSON.stringify(user));
+      target.setItem('smaranai_token', token);
     } catch (e) {
       console.error('Failed to save user session', e);
     }
@@ -139,10 +179,23 @@ export const App: React.FC = () => {
     loadData();
   };
 
-  const handleUpdateUser = (updated: UserProfile) => {
-    setCurrentUser(updated);
+  const handleUpdateUser = async (updated: UserProfile) => {
+    let savedUser = updated;
+    if (authToken) {
+      try {
+        savedUser = await api.updateProfile(authToken, {
+          name: updated.name,
+          role: updated.role,
+          team: updated.team,
+        });
+      } catch (e) {
+        console.error('Failed to save profile on server', e);
+      }
+    }
+    setCurrentUser(savedUser);
     try {
-      localStorage.setItem('smaranai_user', JSON.stringify(updated));
+      const target = isPersistentAuth ? localStorage : sessionStorage;
+      target.setItem('smaranai_user', JSON.stringify(savedUser));
     } catch (e) {
       console.error('Failed to persist updated profile', e);
     }
@@ -150,8 +203,12 @@ export const App: React.FC = () => {
 
   const handleSignOut = () => {
     setCurrentUser(null);
+    setAuthToken(null);
     try {
       localStorage.removeItem('smaranai_user');
+      localStorage.removeItem('smaranai_token');
+      sessionStorage.removeItem('smaranai_user');
+      sessionStorage.removeItem('smaranai_token');
     } catch (e) {
       console.error('Failed to clear user session', e);
     }

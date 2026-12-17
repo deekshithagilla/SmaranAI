@@ -6,6 +6,7 @@ import incidentsRouter from './routes/incidents.js';
 import memoryRouter from './routes/memory.js';
 import simulationsRouter from './routes/simulations.js';
 import healthRouter from './routes/health.js';
+import authRouter from './routes/auth.js';
 
 export function createApp() {
   const app = express();
@@ -27,6 +28,7 @@ export function createApp() {
   });
 
   // API Routes
+  app.use('/api/auth', authRouter);
   app.use('/api/incidents', incidentsRouter);
   app.use('/api/memory', memoryRouter);
   app.use('/api/simulations', simulationsRouter);

@@ -187,4 +187,64 @@ export const api = {
     const res = await fetch(`${BASE_URL}/health`);
     return await res.json();
   },
+
+  // Authentication
+  async signup(payload: {
+    name: string;
+    email: string;
+    password: string;
+    role?: string;
+    team?: string;
+  }): Promise<{ user: { id: string; name: string; email: string; role: string; team: string }; token: string }> {
+    const res = await fetch(`${BASE_URL}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to create account');
+    return data;
+  },
+
+  async login(payload: {
+    email: string;
+    password: string;
+  }): Promise<{ user: { id: string; name: string; email: string; role: string; team: string }; token: string }> {
+    const res = await fetch(`${BASE_URL}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Invalid email or password');
+    return data;
+  },
+
+  async getCurrentUser(
+    token: string
+  ): Promise<{ id: string; name: string; email: string; role: string; team: string }> {
+    const res = await fetch(`${BASE_URL}/auth/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Session invalid');
+    return data.user;
+  },
+
+  async updateProfile(
+    token: string,
+    payload: { name: string; role: string; team: string }
+  ): Promise<{ id: string; name: string; email: string; role: string; team: string }> {
+    const res = await fetch(`${BASE_URL}/auth/profile`, {
+      method: 'PATCH',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to update profile');
+    return data.user;
+  },
 };

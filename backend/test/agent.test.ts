@@ -4,6 +4,7 @@ import { agentOrchestrator } from '../src/services/agent.js';
 import { incidentStore } from '../src/db/store.js';
 import { memoryBankService } from '../src/services/memoryBank.js';
 import { postMortemService } from '../src/services/postmortem.js';
+import { authStore } from '../src/db/authStore.js';
 
 async function runTests() {
   console.log('🧪 Starting SmaranAI Backend & API Integration Test Suite...');
@@ -173,12 +174,70 @@ async function runTests() {
     console.log('Comparison Risk Warning:', comp.statelessRiskWarning.slice(0, 95) + '...');
     console.log('Time Saved Minutes:', comp.timeSavedMinutes);
     console.log('✅ POST /api/incidents/:id/compare-stateless passed');
+
+    // 8. Authentication Verification (/signup, /login, /me)
+    console.log('\n--- 8. Testing Real Authentication Validation ---');
+    const testEmail = `auth-test-${Date.now()}@smaranai.io`;
+    const badLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'nobody@smaranai.io', password: 'wrong' }),
+    });
+    if (badLogin.status !== 401) throw new Error(`Expected 401 on unknown email, got ${badLogin.status}`);
+
+    const weakSignup = await fetch(`${baseUrl}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test User', email: testEmail, password: '123' }),
+    });
+    if (weakSignup.status !== 400) throw new Error(`Expected 400 on short password, got ${weakSignup.status}`);
+
+    const goodSignup = await fetch(`${baseUrl}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test User', email: testEmail, password: 'Password123!' }),
+    });
+    if (goodSignup.status !== 201) throw new Error(`Expected 201 on valid signup, got ${goodSignup.status}`);
+    const signupJson: any = await goodSignup.json();
+    if (!signupJson.token || signupJson.user?.email !== testEmail) {
+      throw new Error('Signup did not return user and token');
+    }
+
+    const dupSignup = await fetch(`${baseUrl}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Test User', email: testEmail, password: 'Password123!' }),
+    });
+    if (dupSignup.status !== 409) throw new Error(`Expected 409 on duplicate signup, got ${dupSignup.status}`);
+
+    const wrongPassLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: 'WrongPassword!' }),
+    });
+    if (wrongPassLogin.status !== 401) throw new Error(`Expected 401 on wrong password, got ${wrongPassLogin.status}`);
+
+    const validLogin = await fetch(`${baseUrl}/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: testEmail, password: 'Password123!' }),
+    });
+    if (validLogin.status !== 200) throw new Error(`Expected 200 on valid login, got ${validLogin.status}`);
+    const loginJson: any = await validLogin.json();
+
+    const meRes = await fetch(`${baseUrl}/auth/me`, {
+      headers: { Authorization: `Bearer ${loginJson.token}` },
+    });
+    if (meRes.status !== 200) throw new Error(`Expected 200 on /auth/me, got ${meRes.status}`);
+
+    authStore.removeByEmail(testEmail);
+    console.log('✅ Authentication verification & password rejection passed');
   } finally {
     server.close();
     incidentStore.resetToDefault();
   }
 
-  console.log('\n🎉 ALL 9 BACKEND & HTTP INTEGRATION TESTS PASSED SUCCESSFULLY!\n');
+  console.log('\n🎉 ALL 10 BACKEND & HTTP INTEGRATION TESTS PASSED SUCCESSFULLY!\n');
 }
 
 runTests().catch(err => {

@@ -9,9 +9,12 @@ import {
   Sparkles,
   CheckCircle2,
   ShieldAlert,
+  Loader2,
 } from 'lucide-react';
+import { api } from '../api/client';
 
 export interface UserProfile {
+  id?: string;
   name: string;
   email: string;
   role: string;
@@ -19,7 +22,7 @@ export interface UserProfile {
 }
 
 interface LoginPageProps {
-  onLoginSuccess: (user: UserProfile) => void;
+  onLoginSuccess: (user: UserProfile, token: string, rememberMe: boolean) => void;
   initialMode?: 'login' | 'signup';
   onModeChange?: (mode: 'login' | 'signup') => void;
 }
@@ -37,6 +40,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [team, setTeam] = useState('Product Engineering');
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
     setMode(initialMode);
@@ -48,26 +52,54 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     if (onModeChange) onModeChange(nextMode);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) {
+    setError(null);
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
       setError('Please enter your email and password.');
       return;
     }
 
-    const derivedName =
-      name.trim() ||
-      email
-        .split('@')[0]
-        .replace(/[._]/g, ' ')
-        .replace(/\b\w/g, l => l.toUpperCase());
+    if (mode === 'signup') {
+      if (name.trim().length < 2) {
+        setError('Please enter your full name.');
+        return;
+      }
+      if (password.length < 6) {
+        setError('Password must be at least 6 characters long.');
+        return;
+      }
+    }
 
-    onLoginSuccess({
-      name: derivedName,
-      email: email.trim(),
-      role: mode === 'signup' ? role.trim() || 'Team Member' : 'Team Member',
-      team: mode === 'signup' ? team.trim() || 'Engineering' : 'Engineering',
-    });
+    setIsSubmitting(true);
+    try {
+      const response =
+        mode === 'signup'
+          ? await api.signup({
+              name: name.trim(),
+              email: cleanEmail,
+              password,
+              role: role.trim(),
+              team: team.trim(),
+            })
+          : await api.login({
+              email: cleanEmail,
+              password,
+            });
+
+      onLoginSuccess(response.user, response.token, rememberMe);
+    } catch (err: any) {
+      setError(
+        err?.message ||
+          (mode === 'login'
+            ? 'Invalid email or password.'
+            : 'Unable to create account.')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   return (
@@ -95,12 +127,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             </h2>
             <p className="text-base text-slate-600 mt-1.5 leading-relaxed">
               {mode === 'login'
-                ? 'Sign in to investigate active issues and view saved solutions.'
-                : 'Set up your profile to resolve outages faster with shared team memory.'}
+                ? 'Sign in with your registered email and password.'
+                : 'Register an account to investigate issues and save solutions.'}
             </p>
           </div>
 
-          {/* Dedicated Login / Signup Tabs */}
           <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100 rounded-xl mb-6 border border-slate-200/80">
             <button
               type="button"
@@ -127,9 +158,29 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </div>
 
           {error && (
-            <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-700 text-sm flex items-center gap-2.5">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
+            <div className="mb-5 p-3.5 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 text-sm space-y-1.5">
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
+                <span>{error}</span>
+              </div>
+              {mode === 'login' && error.toLowerCase().includes('create an account') && (
+                <button
+                  type="button"
+                  onClick={() => switchMode('signup')}
+                  className="ml-6 text-xs font-semibold text-blue-700 hover:text-blue-900 underline"
+                >
+                  Switch to Create Account &rarr;
+                </button>
+              )}
+              {mode === 'signup' && error.toLowerCase().includes('already exists') && (
+                <button
+                  type="button"
+                  onClick={() => switchMode('login')}
+                  className="ml-6 text-xs font-semibold text-blue-700 hover:text-blue-900 underline"
+                >
+                  Switch to Sign In &rarr;
+                </button>
+              )}
             </div>
           )}
 
@@ -206,12 +257,18 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <input
                   type="password"
                   required
+                  minLength={mode === 'signup' ? 6 : 1}
                   value={password}
                   onChange={e => setPassword(e.target.value)}
-                  placeholder="Enter your password"
+                  placeholder={mode === 'signup' ? 'At least 6 characters' : 'Enter your password'}
                   className="w-full pl-10 pr-4 py-2.5 bg-slate-50/70 border border-slate-200 rounded-xl text-[15px] text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition"
                 />
               </div>
+              {mode === 'signup' && (
+                <p className="text-xs text-slate-500 mt-1">
+                  Minimum 6 characters required.
+                </p>
+              )}
             </div>
 
             <label className="flex items-center gap-2.5 text-sm text-slate-600 cursor-pointer pt-1">
@@ -226,10 +283,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
             <button
               type="submit"
-              className="w-full py-3 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-[15px] font-semibold shadow-sm transition-colors flex items-center justify-center gap-2"
+              disabled={isSubmitting}
+              className="w-full py-3 bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white rounded-xl text-[15px] font-semibold shadow-sm transition-colors flex items-center justify-center gap-2"
             >
-              <span>{mode === 'login' ? 'Sign In to Workspace' : 'Create Account & Continue'}</span>
-              <ArrowRight className="w-4 h-4" />
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>{mode === 'login' ? 'Signing in...' : 'Creating account...'}</span>
+                </>
+              ) : (
+                <>
+                  <span>{mode === 'login' ? 'Sign In to Workspace' : 'Create Account & Continue'}</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
             </button>
           </form>
         </div>

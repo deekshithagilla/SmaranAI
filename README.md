@@ -150,7 +150,7 @@ docker compose up --build
 
 ## ✅ Hackathon Deliverables Checklist
 
-- [x] **GitHub Repository**: Public codebase pushed to [`deekshithagilla/Microsoft-Hackathon`](https://github.com/deekshithagilla/Microsoft-Hackathon) with reproducible setup and `render.yaml` / `docker-compose.yml`.
+- [x] **GitHub Repository**: Public codebase pushed to [`deekshithagilla/SmaranAI`](https://github.com/deekshithagilla/SmaranAI) with reproducible setup and `render.yaml` / `docker-compose.yml`.
 - [ ] **Live Deployed Demo URL**: Deployed via Render Blueprint (`render.yaml`) or Vercel + Render and linked in hackathon submission.
 - [x] **Hindsight Memory Explanation**: Documented `retain()`, `recall()`, and `reflect()` flows across `EXPERIENCE`, `FACT`, `OBSERVATION`, and `OPINION` types in `smaranai-production`.
 - [ ] **Team Member Technical Article**: Published article explaining how SmaranAI eliminates SRE "Incident Amnesia" using Hindsight (Negative Memory Guard + 70%+ MTTR reduction).

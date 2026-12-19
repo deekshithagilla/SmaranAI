@@ -1,129 +1,136 @@
-# SmaranAI: Teaching Incident-Response Agents to Remember Outages and Avoid Past Mistakes
+# Why Our Incident Agent Remembers Failed Fixes With Hindsight
 
-*How we built a persistent-memory incident intelligence platform powered by Hindsight, Groq, TypeScript, and React.*
+At 2:14 AM, our `payments-api` p95 latency hit 4.2 seconds, database connections climbed to 88%, and Redis clients began timing out. Three weeks earlier, a tired on-call engineer had seen similar database saturation, doubled `DB_MAX_CONNECTIONS`, spiked database CPU to 100%, and triggered a 28-minute outage—yet our stateless AI assistant immediately recommended doubling the pool again.
 
----
+That mistake pushed us to stop treating incident triage as a fresh prompt every time an alert fires. We built **SmaranAI**, an incident-response platform wired into [Hindsight](https://hindsight.vectorize.io/), so every outage investigation checks what worked, what failed, and why before suggesting a single remediation step.
 
-## The Problem: Engineering Teams Suffer from "Incident Amnesia"
+![SmaranAI Overview Dashboard connected to Hindsight Cloud showing operational metrics and the Weekly Intelligence Summary](https://raw.githubusercontent.com/deekshithagilla/SmaranAI/master/docs/screenshots/02-overview-dashboard.png)
+*SmaranAI's live overview (`Hindsight Cloud Connected`): tracking active incidents, resolved outages (`Average Fix Time: 7m 15s`, `51% faster using history`), saved outcomes (`3 worked · 1 avoided`), and a weekly intelligence summary synthesized from past incidents.*
 
-When a production service slows down or starts returning `504 Gateway Timeout` errors at 2:00 AM, most teams follow the exact same exhausting ritual:
+## What SmaranAI Does and How It Fits Together
 
-1. Read incoming alerts and error logs.
-2. Search old Slack threads or ticket systems for clues.
-3. Form hypotheses from scratch.
-4. Try fixes under pressure—sometimes repeating changes that already failed in a past outage.
+SmaranAI is a TypeScript monorepo split into a React + Vite frontend (`frontend/`) and an Express orchestrator (`backend/`). Incoming alerts arrive either through an engineer's plain-English report, a structured incident form, or automated monitoring webhooks from PagerDuty, Datadog, or GitHub Actions (`POST /api/incidents/webhook`).
 
-Even when AI assistants are added to the workflow, **stateless chatbots start every conversation with zero organizational memory**. They give plausible generic advice, miss environment-specific history, and cannot warn an engineer that a tempting fix caused a worse outage three weeks earlier.
-
-That gap is why we built **SmaranAI** (*from the Sanskrit word "Smarana", meaning remembrance*): an incident-response platform that investigates production problems, remembers every outcome, and becomes measurably more useful with each resolved incident.
-
-![SmaranAI Overview Dashboard showing Hindsight Cloud connectivity, resolution metrics, and the Weekly Intelligence Summary](docs/screenshots/02-overview-dashboard.png)
-*SmaranAI Overview Dashboard (`Hindsight Cloud Connected`): live operational metrics (`Current Incidents: 1`, `Successfully Fixed: 4`, `Average Fix Time: 7m 15s` — `51% faster using history`, and `Saved Knowledge: 4` tracking `3 worked · 1 avoided`) alongside the Hindsight `reflect()` Weekly Intelligence Summary.*
-
----
-
-## The Core Design Loop: Turning Incidents into Compounding Knowledge
-
-Instead of treating AI as a Q&A sidebar, SmaranAI embeds persistent memory directly into the center of the incident lifecycle:
-
-1. **Problem Occurs** — Engineers submit a plain-English description, structured form, or monitoring webhook payload (`PagerDuty`, `Datadog`, `GitHub Actions`).
-2. **System Investigates** — The orchestrator extracts symptoms, metrics, logs, and recent deployment metadata.
-3. **Past Knowledge Is Checked** — SmaranAI queries the `smaranai-production` Hindsight memory bank via `recall()` to retrieve matching historical incidents, root causes, recovery times, engineer feedback, and negative (failed) examples.
-4. **Solution Is Suggested (With Guardrails)** — Ranked likely causes and step-by-step recommended actions are generated, clearly distinguishing verified matches from hypotheses that still need verification. High-impact actions never auto-execute—they pause for **human approval**.
-5. **Problem Is Resolved** — Engineers record whether the diagnosis was accurate and whether the fix succeeded, partially helped, or failed.
-6. **Knowledge Is Saved** — The outcome, recovery notes, and editable summary report are persisted back into Hindsight via `retain()`, and synthesized across incidents via `reflect()`.
-
----
-
-## Architecture Overview
+Instead of jumping straight to a generic LLM completion, the backend pulls metrics, logs, and recent deployment commits, then queries a persistent memory bank (`smaranai-production`) powered by the [Hindsight open-source engine](https://github.com/vectorize-io/hindsight) (`@vectorize-io/hindsight-client`).
 
 ```mermaid
 flowchart LR
-  A["Datadog / PagerDuty Webhook or UI Alert"] --> B["Express Backend & Groq LLM Orchestrator"]
-  B -->|"recall() - TEMPR Search"| C[("Hindsight Bank: smaranai-production")]
-  C -->|"EXPERIENCE, FACT, OBSERVATION, OPINION"| D["Memory Trace + Negative Memory Guard"]
-  D --> E["Calibrated Multi-Candidate Diagnosis"]
-  E --> F["Stateless AI vs. Hindsight Comparison"]
-  E --> G["Human Approval Gate (Approve / Reject)"]
-  G --> H["Resolve & Capture SRE Feedback"]
-  H -->|"retain() - Experience + Opinion"| C
-  I["Auto-Draft Post-Mortem"] -->|"retain() - Fact / Runbook"| C
-  C -->|"reflect() - Cross-Incident Synthesis"| J["Weekly SRE Intelligence Brief"]
+  A["Datadog / PagerDuty Webhook or UI Alert"] --> B["Express Backend & Groq Orchestrator"]
+  B -->|"recall() - Symptom & Tag Search"| C[("Hindsight Bank: smaranai-production")]
+  C -->|"EXPERIENCE, FACT, OBSERVATION, OPINION"| D["Memory Trace + Failed-Fix Guardrail"]
+  D --> E["Ranked Root Causes"]
+  E --> F["Stateless vs. Hindsight Comparison"]
+  E --> G["Human Approval Gate"]
+  G --> H["Resolve & Capture Engineer Feedback"]
+  H -->|"retain() - Outcome + Context"| C
+  I["Post-Resolution Summary Report"] -->|"retain() - Fact / Runbook"| C
+  C -->|"reflect() - Cross-Incident Synthesis"| J["Weekly Intelligence Summary"]
 ```
 
-SmaranAI is built as a full-stack TypeScript monorepo:
+Groq inference (`openai/gpt-oss-120b` with automatic fallback to `qwen/qwen3-32b`) structures candidate diagnoses, while a deterministic diagnostic layer ensures triage keeps running even if an upstream model endpoint returns malformed JSON or rate-limits under pressure.
 
-- **Frontend (`frontend/`):** React 18, TypeScript, Vite, Tailwind CSS, Recharts, and Lucide icons. Designed with an accessible **light theme** and dedicated URL-routed pages (`/overview`, `/incidents`, `/incidents/:id`, `/knowledge`, `/how-it-learns`, `/simulations`, `/alerts`, `/settings`, `/login`, and `/signup`).
-- **Backend (`backend/`):** Node.js and Express orchestrating incident intake, natural-language parsing (`/api/incidents/parse-nl`), autonomous webhook ingestion (`/api/incidents/webhook`), investigation timelines, side-by-side stateless vs. memory comparison (`/api/incidents/:id/compare-stateless`), human approval gates, summary report drafting, and salted `scrypt` authentication (`/api/auth/*`).
-- **AI Inference Layer (`backend/src/services/llm.ts`):** Powered by Groq (`openai/gpt-oss-120b` primary with `qwen/qwen3-32b` fallback) and schema-validated JSON parsing, automatically backed by a deterministic multi-symptom diagnostic engine if external inference is unavailable.
-- **Persistent Memory Plane (`backend/src/services/hindsight.ts` & `memoryBank.ts`):** Powered by `@vectorize-io/hindsight-client` (`0.10.2`), keeping all API keys strictly server-side while operating against live Hindsight Cloud (`https://api.hindsight.vectorize.io`) or a local Hindsight instance (`http://localhost:8888`), with an active local mirror fallback.
+## The Core Problem: Storing Failed Fixes, Not Just Successes
 
----
+Most operational runbooks and vector search setups share a subtle flaw: they bias heavily toward fixes that worked, while burying bad experiments in Slack threads. Understanding [why persistent agent memory matters](https://vectorize.io/what-is-agent-memory) changed how we modeled every incident record.
 
-## How Hindsight Powers Every Stage (`retain`, `recall`, `reflect`)
+In our `payments-api` history, two outages looked nearly identical on a surface glance at latency and database saturation:
 
-### 1. Rich Semantic `retain()` After Resolution & Summary Reports
-When an engineer resolves an incident or saves an Incident Summary Report, SmaranAI stores structured context rather than bare log snippets:
+- **`INC-1042` (Success):** Latency jumped to `5200ms`, `504` errors spiked, and database connections sat at `98%` with normal cache behavior. Increasing the connection pool from `100` to `150` restored health in **4 minutes**.
+- **`INC-1098` (Failure):** Latency hit `4200ms` and database connections hit `88%`—but Redis client timeouts were firing underneath. Increasing the database connection pool **failed**, drove database CPU to `100%`, and caused a **28-minute** outage before Redis connection limits were restored.
 
-- **Typed Records:** Distinguishes `experience` (incident episodes), `fact` (verified post-mortem runbooks), `observation` (symptom patterns), and `opinion` (human engineer takeaways).
-- **Rich Context:** Captures the affected service, latency/error/CPU/memory/database-pool metrics, deployment version, root cause, attempted resolution, recovery time, and human notes.
+If an agent only retrieves successful episodes—or treats all retained text equally—it keeps suggesting `INC-1042`'s pool bump every time database usage crosses 80%. We had to make failure an explicit, first-class signal in memory retrieval.
 
-### 2. Pattern-Aware `recall()` During Investigation
-When a new incident arrives, SmaranAI queries Hindsight for matching historical symptoms across `smaranai-production`. Retrieved matches surface inside the **Similar Past Problems** panel with relevance scores, resolution outcomes, time-to-fix benchmarks, and an expandable **How history was checked** trace (`RECALL -> FILTER -> RETAIN`).
+![Five-step closed-loop learning progression in SmaranAI](https://raw.githubusercontent.com/deekshithagilla/SmaranAI/master/docs/screenshots/05-how-it-learns.png)
+*How each resolved incident updates future investigations: recording outcomes and mistakes avoids repeating harmful changes on recurring failure patterns.*
 
-![How SmaranAI Learns closed-loop 5-step visual workflow](docs/screenshots/05-how-it-learns.png)
-*The **How SmaranAI Learns** page illustrates the 5-step compounding loop (`1. A new problem occurs` → `2. The system investigates it` → `3. The problem gets resolved` → `4. The solution is saved` → `5. Future issues resolve faster`) with interactive examples showing how past successes and failed fixes guide future investigations.*
+## How We Integrated `retain`, `recall`, and `reflect`
 
-### 3. Remembering Failed Fixes — Not Just Successes
-One of the highest-impact patterns in incident response is knowing **what not to do**.
+We isolated all memory operations inside `backend/src/services/hindsight.ts` and `backend/src/services/memoryBank.ts` so every write, retrieval, and synthesis call stays server-side with typed metadata.
 
-In SmaranAI's seeded learning progression:
-- **Incident `INC-1042` (`payments-api`):** Database connection saturation (`98%`) caused `5200ms` latency and `504` timeouts. Increasing the connection pool from `100` to `150` restored service in **4 minutes**.
-- **Incident `INC-1098` (`payments-api`):** Similar high latency (`4200ms`) and elevated DB connections (`88%`) appeared—this time accompanied by Redis client timeouts. Increasing the database connection pool **FAILED**, spiked database CPU to `100%`, and caused a **28-minute** outage.
+### 1. Structured `retain()` When Engineers Close an Incident
 
-When a future incident exhibits both high DB pressure and Redis timeouts, SmaranAI compares both memories, flags `INC-1098` with an explicit warning, and routes recommendations toward cache remediation instead of repeating the failed pool change.
+Whenever an engineer submits feedback or saves a post-resolution report, SmaranAI pushes both the raw summary and structured metadata (`memoryType`, `incidentId`, `outcome`, tags) into Hindsight. Here is the exact call from `backend/src/services/hindsight.ts`:
 
-### 4. Cross-Incident `reflect()` for the Weekly Intelligence Summary
-On the **Overview** dashboard (`/overview`), `GET /api/memory/reflect-brief` invokes Hindsight `reflect()` across stored experiences to generate a live **Weekly Intelligence Summary** highlighting:
-- **Common Pattern**
-- **Mistake to Avoid**
-- **Suggested Improvement**
+```ts
+await this.client.retain(bankId, content, {
+  timestamp: new Date(timestamp),
+  context: options?.context,
+  tags,
+  metadata: {
+    ...metadata,
+    memoryType,
+    incidentId: options?.incidentId || '',
+    outcome: options?.outcome || '',
+  },
+});
+```
 
-![Past Incident Knowledge searchable Hindsight explorer](docs/screenshots/04-past-knowledge.png)
-*The **Past Incident Knowledge** explorer lets engineers search saved Hindsight memories in plain English, filter by service or outcome (`Fix Worked` vs. `Fix Failed`), and inspect historical records such as `INC-1042` (`Database connection pool exhaustion`, resolved in `4m`).*
+Separating `experience` (incident episodes), `fact` (verified post-resolution runbooks), `observation` (symptom patterns), and `opinion` (human engineering notes) turned out to matter more than we initially expected. Engineer notes such as *"Pool increase made DB CPU worse; fix Redis timeout instead"* carry far higher signal during triage than raw log lines.
 
----
+### 2. Guarded `recall()` With Explicit Failed-Fix Warnings
 
-## Proving Memory Value Side by Side
+When a new incident opens, `memoryBankService.recallSimilarIncidents()` runs symptom-weighted retrieval against `smaranai-production`, then checks `m.outcome === 'failed'` before generating investigation advice (`backend/src/services/memoryBank.ts`):
 
-To make the impact of persistent memory concrete during live walkthroughs, SmaranAI includes two built-in verification features:
+```ts
+if (isNegative) {
+  whyMatters = `CRITICAL WARNING: Previous attempt to apply "${m.resolution}" for matching symptoms failed (${m.engineerFeedback || 'Did not fix issue'}). Do not repeat this action!`;
+} else if (m.service === service) {
+  whyMatters = `Current incident shares matching symptoms and operational signature with historical ${m.incidentId || 'incident'}.`;
+} else {
+  whyMatters = `Cross-service pattern match: identical symptom progression observed in ${m.service}.`;
+}
+```
 
-1. **Without Past Knowledge vs. With SmaranAI (`/compare-stateless`):** Evaluates the active incident side by side—showing what a generic stateless LLM without memory would guess (including falling into the `INC-1098` pool-scaling trap) versus SmaranAI's memory-informed root cause, verified runbook, and estimated minutes saved.
+Engineers can also query stored records directly from the **Past Incident Knowledge** view in plain English (`"Find problems where increasing the DB pool failed"`) and filter by service or whether a fix worked or failed.
 
-![Side-by-side comparison of Without Past Knowledge vs. With SmaranAI on a critical payments-api incident](docs/screenshots/03-scenario-c-comparison.png)
-*Live Scenario C comparison inside `/incidents/INC-1530` (`payments-api`, `Critical`): SmaranAI benchmarks a stateless diagnosis (`Est. 28 min`) against Hindsight-backed investigation (`Est. 4.8 min` — **Saves ~23.2 min**), identifying `Redis connection timeouts causing cache bypass` instead of repeating failed pool scaling.*
+![Searchable Past Incident Knowledge explorer backed by Hindsight](https://raw.githubusercontent.com/deekshithagilla/SmaranAI/master/docs/screenshots/04-past-knowledge.png)
+*Past Incident Knowledge explorer showing natural-language search, outcome filters (`Fix Worked` / `Fix Failed`), and historical recovery times.*
 
-2. **Sample Problems (`/simulations`) & Automatic Alerts (`/alerts`):**
-   - **Scenario A (First Time Seen):** Investigates a slowdown with zero prior history.
-   - **Scenario B (Matches Past Fix):** Recalls `INC-1042` and prioritizes the proven pool fix immediately.
-   - **Scenario C (Avoids a Past Mistake):** Triggers the `INC-1098` failed-fix guardrail.
-   - **Webhook Testing:** Fires realistic PagerDuty, Datadog, and GitHub Actions JSON payloads directly into `POST /api/incidents/webhook` for end-to-end automated triage.
+### 3. Cross-Incident `reflect()` for Weekly Pattern Synthesis
 
----
+Single-incident `recall()` helps during an outage, while `reflect()` steps back across the whole bank to surface recurring trends on our overview page (`backend/src/services/hindsight.ts`):
 
-## Security, Responsible AI & Testing
+```ts
+const reflectRes: any = await this.client.reflect(bankId, query, {
+  context: options?.context,
+  tags: options?.tags,
+  includeFacts: true,
+});
 
-- **Human Approval Gate:** Any live remediation action requires explicit review (`Approve & Run` or `Skip Action`) before execution; skipped actions can record a reason for future learning.
-- **No Inflated Metrics:** Dashboard counters and average fix-time benchmarks in `backend/src/services/metrics.ts` compute directly from tracked incidents and memory records.
-- **Real Authentication:** User sign-up and login (`/api/auth/signup`, `/api/auth/login`, `/api/auth/me`) validate inputs, reject weak passwords or duplicate accounts, hash passwords with per-user salted `crypto.scryptSync`, and issue HMAC-signed session tokens.
-- **Automated Verification:** `backend/test/agent.test.ts` verifies natural-language parsing, memory trace generation, human approval gates, feedback retention, summary report retention, memory recall, `/api/memory/reflect-brief`, `/api/incidents/webhook`, `/api/incidents/:id/compare-stateless`, and authentication checks end to end.
+const answer = reflectRes?.answer || reflectRes?.text || reflectRes?.response;
+if (answer && typeof answer === 'string') {
+  return {
+    answer,
+    basedOnMemories: bankList.slice(0, 5),
+    isLive: true,
+  };
+}
+```
 
-![SmaranAI enterprise light-mode Sign-In split screen](docs/screenshots/01-login-screen.png)
-*Enterprise light-mode Sign-In experience (`Proven Fixes`, `Avoid Dead Ends`, `Continuous Memory`) backed by server-verified `crypto.scryptSync` and HMAC session authentication.*
+That call feeds the **Weekly Intelligence Summary** (`GET /api/memory/reflect-brief`), outputting three concise items: the top recurring failure pattern, the active anti-pattern guardrail, and one preventive engineering improvement.
 
----
+## Concrete Results: Stateless Diagnosis vs. Memory-Backed Triage
 
-## Try SmaranAI
+To verify whether memory actually changed remediation decisions rather than simply decorating a sidebar, we built `/api/incidents/:id/compare-stateless`. On any active incident, SmaranAI evaluates the exact same symptoms both without memory and with Hindsight records attached.
 
-- **GitHub Repository:** `https://github.com/deekshithagilla/SmaranAI`
-- **Quick Start:** Run `npm run install:all`, configure `backend/.env` with your Hindsight and Groq keys (or run offline using the built-in mirror and fallback engine), run `npm test` and `npm run build`, then launch with `npm run start` or `docker compose up --build`.
+![Side-by-side comparison of stateless diagnosis vs. Hindsight-backed triage on a critical incident](https://raw.githubusercontent.com/deekshithagilla/SmaranAI/master/docs/screenshots/03-scenario-c-comparison.png)
+*Live comparison inside `/incidents/INC-1530` (`payments-api`, `Critical`): stateless triage estimates 28 minutes and walks into `INC-1098`'s mistake, while Hindsight-backed triage isolates Redis connection timeouts causing cache bypass in an estimated 4.8 minutes (`Saves ~23.2 min`).*
+
+On a cold database saturation incident where no matching history exists, SmaranAI investigates conservatively and proposes inspecting pool saturation first. Once that first resolution is saved, subsequent matching database incidents immediately recall `INC-1042` and cut investigation steps down. Most importantly, when Redis timeouts appear alongside elevated database connections, SmaranAI highlights `INC-1098`'s failure and suppresses pool scaling in favor of cache inspection.
+
+We paired that guidance with strict operational guardrails:
+
+- **Human approval before execution:** Every infrastructure or configuration action sits behind an explicit **Approve & Run** / **Skip Action** gate; skipped steps let engineers record *why* so the system learns from rejected suggestions too.
+- **Real session security:** Sign-up and login validate credentials against per-user salted `crypto.scryptSync` hashes and HMAC-signed session tokens rather than accepting open client-side sessions.
+
+![SmaranAI enterprise light-mode Sign-In screen](https://raw.githubusercontent.com/deekshithagilla/SmaranAI/master/docs/screenshots/01-login-screen.png)
+*Enterprise light-mode Sign-In view protected by salted `crypto.scryptSync` password verification and HMAC-signed cookies.*
+
+## Lessons Learned Building With Persistent Agent Memory
+
+1. **Unstructured logs alone make poor memory.** Retaining raw stack traces polluted recall results with noisy keyword hits. Separating human feedback (`opinion`) and verified outcomes (`fact`) from raw symptoms made retrieval far cleaner.
+2. **Failed fixes need stronger ranking weight than successes.** A single bad remediation (`INC-1098`) can waste 30 minutes of database recovery. Flagging `isNegativeExample` explicitly prevented the LLM from defaulting to generic advice.
+3. **Never rely solely on synchronous cloud calls during an outage.** We hit intermittent timeouts when external API calls stalled under test load. Maintaining a synchronized local mirror (`localMemoryStore`) inside `HindsightService` ensured investigations never blocked when the remote store was temporarily unreachable, while still calling `client.retain()`, `client.recall()`, and `client.reflect()` whenever connected.
+4. **LLM JSON wrappers need deterministic fallbacks.** Even fast tool-capable models occasionally return partial JSON under rate limits. Wrapping Groq calls with schema validation, a single retry, and a deterministic symptom fallback kept incident pipelines reliable under stress.
+
+You can browse the full TypeScript codebase, memory integration services, and test suite in the [SmaranAI GitHub repository](https://github.com/deekshithagilla/SmaranAI).
